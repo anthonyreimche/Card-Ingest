@@ -1,0 +1,30 @@
+# Card Ingest
+
+Copies photos off a memory card into the open project. Each photo lands in the Library grid as soon as it is copied, so you can rate, label and tag the first shots while the rest are still coming off the card.
+
+## Using it
+
+Open the **Ingest** panel in the Library and put a card in. The card becomes the source on its own, and a notice says so. Cards are found by their DCIM folder, the folder every camera writes into. To copy from a folder instead, such as a card reader that shows up as something else or photos already on a drive, press **Choose folder…**.
+
+The panel reads each photo's metadata first, which takes a few seconds for a full card, and then says how many files there are to copy and where the first one will go. Press **Copy** to start, and **Stop** to finish after the photo being copied.
+
+- **Project folder** is the folder in the project each photo goes to, filled from its capture date: `{yyyy}/{yyyy}-{mon}-{day}` puts a photo taken on 30 June 2026 in `2026/2026-06-30`. Leave it empty to copy into the project's own folder.
+- **File name** is each photo's new name, without its extension. `{name}` keeps the card's name; `{date}_{seq}` gives `20260630_001`. **Add a token** lists every token: the capture date and time to the subsecond, the camera, lens, ISO, aperture, shutter and focal length, the card folder, and a sequence number or letter. A RAW and the JPEG the camera wrote beside it get one name.
+- **Start number** is what `{seq}` counts from. With **Continue numbering** on, the next ingest carries on where this one stopped.
+- **Backup** copies every file to a second folder as it goes, ideally on another drive, under the same folders and names as in the project. The card is read once for both copies. A file already in the backup folder is never overwritten; it is listed as not backed up instead.
+- **Verify copies** reads every copy back and compares it with what came off the card. It is slower, and a copy that differs is listed.
+- **Skip files already copied** leaves out files this extension copied off a card before, so putting the same card in again copies only the new shots. **Forget copied files** clears that record.
+- **Offer when a card is put in** makes a card put in while Safelight runs the source, with a notice. Nothing is copied until you press **Copy**.
+
+A name already in the project folder gets a number (`DSC_0001-2.NEF`), so photos from two cards that number their files the same both arrive. The card itself is only read: nothing on it is changed, moved or erased.
+
+## Install and develop
+
+```bash
+npm install
+npm run check    # typecheck, build, then test
+```
+
+Needs Safelight 3.2.8 (`api.library.readMetadata`, `onMemoryCards`, `isSupportedName`, `importFiles` with `unique`, and `api.naming`). Install **Developer Tools** from the Extensions store to load it from this folder; Safelight reads `dist/index.js`. The tests read core's naming code from a Safelight checkout beside this folder (`../SafeLight`).
+
+GPL-3.0-or-later.
