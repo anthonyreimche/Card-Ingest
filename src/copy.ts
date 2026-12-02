@@ -3,7 +3,9 @@
 // The copy itself, one shot at a time: each file is read off the card once,
 // handed to the project (which lands it in the grid at once, so rating can start
 // while the rest copies), written to the backup folder from the same bytes, read
-// back when verifying, and remembered as ingested only once all of that worked.
+// back when verifying, and remembered as ingested once it is safely in the
+// project. A file the backup step misses is still in the project, so it is
+// remembered too and listed as not backed up.
 
 import type { PlannedShot } from "./plan";
 import type { IngestFile, IngestOptions, IngestResult } from "./safelight";
@@ -22,11 +24,15 @@ export interface CopyFailure {
 }
 
 export interface CopyReport {
+  /** Files now in the project that match the card. */
   copied: number;
   /** Shots tried, whether or not their files landed: the {seq} numbers used. */
   shotsDone: number;
   shotsCopied: number;
+  /** Files that didn't reach the project, or did but differ from the card. */
   failures: CopyFailure[];
+  /** Files copied into the project but not into the backup folder. */
+  notBackedUp: CopyFailure[];
   cancelled: boolean;
 }
 
@@ -35,6 +41,9 @@ export interface CopyDeps {
   /** The bytes of the project's file for photo `id`, read from disk. */
   readImported(id: string): Promise<Blob | null>;
   backup: FileSystemDirectoryHandle | null;
+  /** Whether a folder of the backup holds `name` in any case, asked before
+   *  each backup copy so nothing there is written over. */
+  backupHolds(dir: FileSystemDirectoryHandle, name: string): Promise<boolean>;
   verify: boolean;
   /** Mark these ledger keys ingested. */
   remember(keys: string[]): void;
@@ -53,16 +62,6 @@ async function sameBytes(a: Blob, b: Blob | null): Promise<boolean> {
   return true;
 }
 
-/** Whether `dir` holds an entry called `name`, in any case. A desktop folder
- *  handle opens a missing name without complaint, so its listing is asked. */
-async function holds(dir: FileSystemDirectoryHandle, name: string): Promise<boolean> {
-  const wanted = name.toLowerCase();
-  for await (const key of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) {
-    if (key.toLowerCase() === wanted) return true;
-  }
-  return false;
-}
-
 async function folderIn(root: FileSystemDirectoryHandle, folder: string): Promise<FileSystemDirectoryHandle> {
   let dir = root;
   for (const segment of folder.split("/").filter(Boolean)) dir = await dir.getDirectoryHandle(segment, { create: true });
@@ -71,17 +70,23 @@ async function folderIn(root: FileSystemDirectoryHandle, folder: string): Promis
 
 /** Write `data` as a new file `name` in the backup's `folder`, read back when
  *  `verify` is set. A name already there is left alone. Resolves with why it
- *  failed, or null. */
+ *  failed, or null. The reason names the file only when it differs from
+ *  `source`, the name it is listed under. */
 async function backUp(
   root: FileSystemDirectoryHandle,
   folder: string,
   name: string,
+  source: string,
   data: Blob,
   verify: boolean,
+  holds: CopyDeps["backupHolds"],
 ): Promise<string | null> {
   try {
     const dir = await folderIn(root, folder);
-    if (await holds(dir, name)) return `“${name}” is already in the backup folder, so it wasn't backed up.`;
+    if (await holds(dir, name)) {
+      const what = name === source ? "A file of that name" : `“${name}”`;
+      return `${what} is already in the backup folder, so it wasn't backed up.`;
+    }
     const handle = await dir.getFileHandle(name, { create: true });
     const writable = await handle.createWritable();
     await writable.write(data);
@@ -103,8 +108,9 @@ export async function copyShots(plan: readonly PlannedShot[], deps: CopyDeps): P
     bytesDone: 0,
     bytesTotal: shots.reduce((n, p) => n + p.files.reduce((m, f) => m + f.file.meta.size, 0), 0),
   };
-  const report: CopyReport = { copied: 0, shotsDone: 0, shotsCopied: 0, failures: [], cancelled: false };
+  const report: CopyReport = { copied: 0, shotsDone: 0, shotsCopied: 0, failures: [], notBackedUp: [], cancelled: false };
   const fail = (name: string, reason: string) => report.failures.push({ name, reason });
+  deps.onProgress?.({ ...progress });
 
   for (const planned of shots) {
     if (deps.signal?.aborted) {
@@ -135,18 +141,15 @@ export async function copyShots(plan: readonly PlannedShot[], deps: CopyDeps): P
         fail(source, "The copy in the project didn't match the card.");
         continue;
       }
-      const backupError = deps.backup ? await backUp(deps.backup, planned.folder, savedAs, data, deps.verify) : null;
-      if (backupError) {
-        fail(source, backupError);
-        continue;
-      }
       landed.push(key);
+      const backupError = deps.backup ? await backUp(deps.backup, planned.folder, savedAs, source, data, deps.verify, deps.backupHolds) : null;
+      if (backupError) report.notBackedUp.push({ name: source, reason: backupError });
     }
     if (landed.length > 0) {
       deps.remember(landed);
       report.shotsCopied++;
     }
-    report.copied += results.filter((r) => "id" in r).length;
+    report.copied += landed.length;
     report.shotsDone++;
 
     progress.filesDone += planned.files.length;

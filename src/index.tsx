@@ -7,6 +7,7 @@ import { IngestPanel } from "./Panel";
 import { initRuntime, React } from "./rt";
 import type { SafelightAPI } from "./safelight";
 import { EXTENSION_ID, createSession, type Session } from "./session";
+import { SETTINGS_FIELDS } from "./settings";
 
 export const PANEL_ID = `${EXTENSION_ID}.panel`;
 
@@ -18,11 +19,12 @@ export function activate(host: SafelightAPI): void {
   session = current;
   host.registerPanel({
     id: PANEL_ID,
-    title: "Ingest",
+    title: "Card Ingest",
     component: () => <IngestPanel session={current} />,
     defaultDock: { module: "library", direction: "left", order: 5, width: 280, height: 420 },
     modules: ["library"],
   });
+  host.registerSettings({ title: "Card Ingest", keywords: ["ingest", "card", "token", "separator", "file name"], fields: SETTINGS_FIELDS });
 }
 
 export function deactivate(): void {

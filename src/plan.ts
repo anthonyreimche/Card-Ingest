@@ -32,6 +32,9 @@ export interface PlanOptions {
   folderTemplate: string;
   nameTemplate: string;
   seqStart: number;
+  /** The project folder every rendered folder goes inside, such as a
+   *  session's Capture; "" or left out for the project root. */
+  baseFolder?: string;
 }
 
 export interface PlannedFile {
@@ -64,13 +67,9 @@ function splitName(name: string): { base: string; ext: string } {
 
 const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-async function* entries(dir: FileSystemDirectoryHandle): AsyncGenerator<FileSystemHandle> {
-  yield* (dir as unknown as { values(): AsyncIterable<FileSystemHandle> }).values();
-}
-
 async function findDcim(root: FileSystemDirectoryHandle): Promise<FileSystemDirectoryHandle | null> {
-  for await (const entry of entries(root)) {
-    if (entry.kind === "directory" && entry.name.toUpperCase() === "DCIM") return entry as FileSystemDirectoryHandle;
+  for await (const entry of root.values()) {
+    if (entry.kind === "directory" && entry.name.toUpperCase() === "DCIM") return entry;
   }
   return null;
 }
@@ -85,10 +84,10 @@ export async function listCardFiles(
   const dcim = options.dcim ? await findDcim(root) : null;
   const out: CardFile[] = [];
   const walk = async (dir: FileSystemDirectoryHandle, at: string): Promise<void> => {
-    for await (const entry of entries(dir)) {
+    for await (const entry of dir.values()) {
       if (entry.name.startsWith(".")) continue;
-      if (entry.kind === "directory") await walk(entry as FileSystemDirectoryHandle, at ? `${at}/${entry.name}` : entry.name);
-      else if (options.isSupported(entry.name)) out.push({ handle: entry as FileSystemFileHandle, dir: at, name: entry.name });
+      if (entry.kind === "directory") await walk(entry, at ? `${at}/${entry.name}` : entry.name);
+      else if (options.isSupported(entry.name)) out.push({ handle: entry, dir: at, name: entry.name });
     }
   };
   await walk(dcim ?? root, dcim ? dcim.name : "");
@@ -150,6 +149,17 @@ export function groupShots(files: readonly ReadFile[]): Shot[] {
   });
 }
 
+// Core's renderName trims separators off both ends of a name and collapses
+// doubled ones, which would take the "_" off Nikon's "_DSC3615" (its mark for
+// an Adobe RGB file). {name} goes through as a character those rules leave
+// alone and comes back as the card's name exactly.
+const NAME_TOKEN = /\{name(?::[^}]*)?\}/gi;
+const NAME_MARK = "\u0001";
+
+function renderKeepingName(naming: Naming, template: string, subject: NameSubject, options: NameOptions, cardName: string): string {
+  return naming.render(template.replace(NAME_TOKEN, NAME_MARK), subject, options).split(NAME_MARK).join(cardName);
+}
+
 function subjectOf(shot: Shot): NameSubject {
   const { lead } = shot;
   return {
@@ -161,24 +171,29 @@ function subjectOf(shot: Shot): NameSubject {
 }
 
 /** Where each shot goes and what its files are called. {seq} counts only the
- *  shots with something to copy, from `seqStart`; a shot's files share its
- *  name and keep their own extensions. A name template that renders nothing
- *  keeps the card's name. */
+ *  shots with something to copy, from `seqStart`, and {letter} counts with it
+ *  (1 is "a"), so both carry on when the start number moves on; a shot's files
+ *  share its name and keep their own extensions. {name} is the card's name as
+ *  it is, and a name template that renders nothing keeps it too. */
 export function planIngest(
   shots: readonly Shot[],
   options: PlanOptions,
   naming: Naming,
   isIngested: (key: string) => boolean,
 ): PlannedShot[] {
-  let index = 0;
+  // Core letters a subject by its index alone, so the start number goes into
+  // the index and {seq} starts that much lower to stay where it was.
+  const offset = Math.max(0, options.seqStart - 1);
+  let index = offset;
   return shots.map((shot) => {
     const fresh = shot.files
       .map((file) => ({ file, key: fileKey({ name: file.name, size: file.meta.size, exif: file.meta.exif, modified: file.meta.dateCreated }) }))
       .filter(({ key }) => !isIngested(key));
     const subject = subjectOf(shot);
-    const nameOptions: NameOptions = { index, seqStart: options.seqStart };
-    const base = naming.render(options.nameTemplate, subject, nameOptions) || shot.base;
-    const folder = naming.renderFolder(options.folderTemplate, subject, nameOptions);
+    const nameOptions: NameOptions = { index, seqStart: options.seqStart - offset };
+    const base = renderKeepingName(naming, options.nameTemplate, subject, nameOptions, shot.base) || shot.base;
+    const rendered = naming.renderFolder(options.folderTemplate, subject, nameOptions);
+    const folder = [options.baseFolder ?? "", rendered].filter(Boolean).join("/");
     if (fresh.length > 0) index++;
     return {
       shot,
@@ -187,4 +202,38 @@ export function planIngest(
       skipped: shot.files.length - fresh.length,
     };
   });
+}
+
+/** Whether a template numbers shots, so an ingest uses up start numbers. */
+export function usesSequence(template: string): boolean {
+  return /\{(?:seq|letter)(?::[^}]*)?\}/i.test(template);
+}
+
+/** The most numbers tried for one shot, as the import tries. */
+const MAX_NUMBER = 9999;
+
+function numbered(name: string, n: number): string {
+  if (n === 1) return name;
+  const { base, ext } = splitName(name);
+  return `${base}-${n}${ext}`;
+}
+
+/** The names one shot's files (`names`, sharing a base name) land under in a
+ *  folder when the import numbers names in use: their own while every one is
+ *  free, else the lowest number from 2 under which all are. A name is taken
+ *  while `holds` says the folder has it or its .xmp sidecar, as the import
+ *  counts it. */
+export async function landingNames(names: readonly string[], holds: (name: string) => Promise<boolean>): Promise<string[]> {
+  for (let n = 1; n <= MAX_NUMBER; n++) {
+    const candidates = names.map((name) => numbered(name, n));
+    let free = true;
+    for (const candidate of candidates) {
+      if ((await holds(candidate)) || (await holds(`${splitName(candidate).base}.xmp`))) {
+        free = false;
+        break;
+      }
+    }
+    if (free) return candidates;
+  }
+  return [...names];
 }

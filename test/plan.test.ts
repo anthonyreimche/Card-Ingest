@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderFolder, renderName } from "../../../SafeLight/src/catalog/naming";
 import type { ExifData, FileMetadata } from "../src/safelight";
-import { groupShots, listCardFiles, planIngest, readCardFiles, type ReadFile } from "../src/plan";
+import { groupShots, landingNames, listCardFiles, planIngest, readCardFiles, type ReadFile } from "../src/plan";
 import { fakeDir } from "./support/fake-fs";
 
 const naming = { render: renderName, renderFolder };
@@ -139,13 +139,57 @@ describe("planIngest", () => {
     expect(plan[2].files.map((f) => f.name)).toEqual(["20260630_042.NEF"]);
   });
 
+  it("carries {letter} on from the start number as {seq} does, 1 being a", () => {
+    const names = (nameTemplate: string, seqStart: number) =>
+      planIngest(shots(), { ...options, nameTemplate, seqStart }, naming, () => false).map((p) => p.files.at(-1)!.name);
+    expect(names("{letter}", 1)).toEqual(["a.NEF", "b.NEF", "c.NEF"]);
+    expect(names("{letter}", 7)).toEqual(["g.NEF", "h.NEF", "i.NEF"]);
+    expect(names("{LETTER}_{seq}", 27)).toEqual(["AA_027.NEF", "AB_028.NEF", "AC_029.NEF"]);
+    expect(names("{letter}_{seq}", 0)).toEqual(["a_000.NEF", "b_001.NEF", "c_002.NEF"]);
+  });
+
   it("keeps the card's name when the template renders nothing, and the root for an empty folder", () => {
     const plan = planIngest(groupShots([read("", "IMG_1.CR3")]), { folderTemplate: "{yyyy}", nameTemplate: "{lens}", seqStart: 1 }, naming, () => false);
     expect(plan[0]).toMatchObject({ folder: "", files: [{ name: "IMG_1.CR3" }] });
   });
 
+  it("puts every folder inside the base folder, which an empty template leaves as is", () => {
+    const plan = planIngest(shots(), { ...options, baseFolder: "Capture" }, naming, () => false);
+    expect(plan[0].folder).toBe("Capture/2026/2026-06-30");
+    const flat = planIngest(groupShots([read("", "IMG_1.CR3")]), { ...options, folderTemplate: "", baseFolder: "Capture" }, naming, () => false);
+    expect(flat[0].folder).toBe("Capture");
+  });
+
   it("names {folder} after the card folder the shot came from", () => {
     const plan = planIngest(groupShots([read("DCIM/100CANON", "IMG_1.CR3")]), { folderTemplate: "", nameTemplate: "{folder}_{name}", seqStart: 1 }, naming, () => false);
     expect(plan[0].files[0].name).toBe("100CANON_IMG_1.CR3");
+  });
+
+  it("keeps the card's name exactly in {name}, a leading underscore and doubled separators included", () => {
+    const named = (nameTemplate: string, file = "_DSC3615.NEF") =>
+      planIngest(groupShots([read("DCIM/101NIKON", file, at("10:00:00"))]), { folderTemplate: "", nameTemplate, seqStart: 1 }, naming, () => false)[0].files[0].name;
+    expect(named("{name}")).toBe("_DSC3615.NEF");
+    expect(named("{NAME}")).toBe("_DSC3615.NEF");
+    expect(named("{name}_{seq}")).toBe("_DSC3615_001.NEF");
+    expect(named("{date}_{name}")).toBe("20260630__DSC3615.NEF");
+    expect(named("{name}_{lens}")).toBe("_DSC3615.NEF");
+    expect(named("{name}", "DSC__0001-.NEF")).toBe("DSC__0001-.NEF");
+  });
+});
+
+describe("landingNames", () => {
+  const holder = (...taken: string[]) => async (name: string) => taken.includes(name);
+
+  it("keeps a shot's names while the folder holds none of them", async () => {
+    expect(await landingNames(["DSC_1.JPG", "DSC_1.NEF"], holder("DSC_2.NEF"))).toEqual(["DSC_1.JPG", "DSC_1.NEF"]);
+  });
+
+  it("numbers every file of a shot with the lowest number under which all are free, as the import will", async () => {
+    expect(await landingNames(["DSC_1.JPG", "DSC_1.NEF"], holder("DSC_1.NEF"))).toEqual(["DSC_1-2.JPG", "DSC_1-2.NEF"]);
+    expect(await landingNames(["DSC_1.NEF"], holder("DSC_1.NEF", "DSC_1-2.NEF"))).toEqual(["DSC_1-3.NEF"]);
+  });
+
+  it("counts a name taken while its sidecar is in the folder", async () => {
+    expect(await landingNames(["DSC_1.NEF"], holder("DSC_1.xmp"))).toEqual(["DSC_1-2.NEF"]);
   });
 });

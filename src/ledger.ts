@@ -47,6 +47,7 @@ export function fileKey(file: { name: string; size: number; exif: ExifData; modi
 }
 
 export function createLedger(store: LedgerStore): Ledger {
+  // Settings hold whatever was last saved, by any version or by hand, so the value is checked before use.
   const stored = store.get<unknown>(LEDGER_KEY, []);
   const keys = new Set(Array.isArray(stored) ? stored.filter((k): k is string => typeof k === "string") : []);
   const save = () => store.set(LEDGER_KEY, [...keys]);

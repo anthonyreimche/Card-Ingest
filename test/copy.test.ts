@@ -51,6 +51,10 @@ function deps(project: ReturnType<typeof fakeProject>, over: Partial<CopyDeps> =
   return {
     importFiles: project.importFiles,
     readImported: project.readImported,
+    backupHolds: async (dir, name) => {
+      for await (const key of dir.keys()) if (key.toLowerCase() === name.toLowerCase()) return true;
+      return false;
+    },
     backup: null,
     verify: false,
     remember: (keys) => void added.push(...keys),
@@ -95,14 +99,52 @@ describe("copyShots", () => {
     expect(report.failures).toEqual([]);
   });
 
-  it("never overwrites a file already in the backup folder, and doesn't count the file ingested", async () => {
+  it("never overwrites a file already in the backup folder, and lists it as not backed up, not as a failed copy", async () => {
     const card = fakeDir("E:", { "DCIM/A.NEF": 5 });
     const backup = fakeDir("Backup", { "2026/A.NEF": new Uint8Array([1, 2]) });
     const d = deps(fakeProject(), { backup: backup.handle });
     const report = await copyShots(await planOf(card), d);
     expect(backup.files().get("2026/A.NEF")).toEqual(new Uint8Array([1, 2]));
-    expect(report.failures).toEqual([{ name: "A.NEF", reason: expect.stringMatching(/backup/i) }]);
-    expect(d.added).toEqual([]);
+    expect(report).toMatchObject({ copied: 1, failures: [], notBackedUp: [{ name: "A.NEF", reason: expect.stringMatching(/already in the backup/i) }] });
+    expect(report.notBackedUp[0].reason).not.toContain("A.NEF");
+  });
+
+  it("remembers a file that landed in the project but not the backup, so the next copy doesn't put it in again", async () => {
+    const card = fakeDir("E:", { "DCIM/A.NEF": 5, "DCIM/A.JPG": 3 });
+    const project = fakeProject();
+    const backup = fakeDir("Backup", { "2026/A.NEF": new Uint8Array([1, 2]) });
+    const d = deps(project, { backup: backup.handle });
+    await copyShots(await planOf(card), d);
+    expect(d.added).toHaveLength(2);
+    const again = await planOf(card, (key) => d.added.includes(key));
+    expect(again.flatMap((p) => p.files)).toEqual([]);
+    expect([...project.files.keys()]).toEqual(["2026/A.JPG", "2026/A.NEF"]);
+  });
+
+  it("names the backup's file in the reason only when the project renamed it", async () => {
+    const card = fakeDir("E:", { "DCIM/A.NEF": 5 });
+    const project = fakeProject();
+    project.files.set("2026/A.NEF", new Uint8Array([9]));
+    const backup = fakeDir("Backup", { "2026/A-2.NEF": new Uint8Array([1]) });
+    const report = await copyShots(await planOf(card), deps(project, { backup: backup.handle }));
+    expect(report.notBackedUp).toEqual([{ name: "A.NEF", reason: expect.stringContaining("“A-2.NEF”") }]);
+  });
+
+  it("asks backupHolds whether the name is in the backup's folder before writing, and leaves it alone when it is", async () => {
+    const card = fakeDir("E:", { "DCIM/A.NEF": 5 });
+    const backup = fakeDir("Backup");
+    const asked: { dir: string; name: string }[] = [];
+    const d = deps(fakeProject(), {
+      backup: backup.handle,
+      backupHolds: async (dir, name) => {
+        asked.push({ dir: dir.name, name });
+        return true;
+      },
+    });
+    const report = await copyShots(await planOf(card), d);
+    expect(asked).toEqual([{ dir: "2026", name: "A.NEF" }]);
+    expect([...backup.files().keys()]).toEqual([]);
+    expect(report.notBackedUp).toEqual([{ name: "A.NEF", reason: expect.stringMatching(/already in the backup/i) }]);
   });
 
   it("reads every copy back when verifying, and reports one that differs", async () => {
@@ -112,7 +154,7 @@ describe("copyShots", () => {
       id.endsWith("B.NEF") ? new Blob([new Uint8Array(8)]) : project.readImported(id);
     const d = deps(project, { verify: true, readImported, backup: fakeDir("Backup").handle });
     const report = await copyShots(await planOf(card), d);
-    expect(report.failures).toEqual([{ name: "B.NEF", reason: expect.stringMatching(/didn't match/i) }]);
+    expect(report).toMatchObject({ copied: 1, failures: [{ name: "B.NEF", reason: expect.stringMatching(/didn't match/i) }] });
     expect(d.added).toHaveLength(1);
   });
 
@@ -131,7 +173,7 @@ describe("copyShots", () => {
     expect(report).toMatchObject({ copied: 1, failures: [{ name: "a.NEF", reason: expect.stringMatching(/card removed/) }] });
   });
 
-  it("stops between shots when cancelled, and reports progress after each", async () => {
+  it("stops between shots when cancelled, and reports progress before the first and after each", async () => {
     const card = fakeDir("E:", { "DCIM/a.NEF": 4, "DCIM/b.NEF": 4, "DCIM/c.NEF": 4 });
     const stop = new AbortController();
     const progress: [number, number][] = [];
@@ -146,7 +188,7 @@ describe("copyShots", () => {
       }),
     );
     expect(report).toMatchObject({ copied: 1, cancelled: true });
-    expect(progress).toEqual([[1, 4]]);
+    expect(progress).toEqual([[0, 0], [1, 4]]);
   });
 
   it("skips shots with nothing left to copy", async () => {

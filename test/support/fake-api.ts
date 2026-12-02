@@ -17,6 +17,7 @@ import type {
   NoticeOptions,
   NumberInputProps,
   PanelContribution,
+  SettingsContribution,
   ProgressBarProps,
   RowProps,
   SafelightAPI,
@@ -24,6 +25,7 @@ import type {
   SelectProps,
   StackProps,
   TextInputProps,
+  TextProps,
   ToggleProps,
 } from "../../src/safelight";
 import { EXTENSION_ID } from "../../src/session";
@@ -39,10 +41,14 @@ export interface Notice {
 export interface Rig {
   api: SafelightAPI;
   panels: PanelContribution[];
+  /** What registerSettings was given: the extension's Preferences section. */
+  preferences: SettingsContribution[];
   settings: Record<string, unknown>;
   notices: Notice[];
   /** The project's files by path, as importFiles with `unique` lands them. */
   project: Map<string, Uint8Array>;
+  /** The project folder on disk, which importFiles writes into too. */
+  projectDir: FakeDir;
   imports: { names: string[]; options: IngestOptions }[];
   /** Put the cards in the computer now; the first call is the first check. */
   setCards(cards: { id: string; name: string; dir: FakeDir }[]): void;
@@ -50,28 +56,41 @@ export interface Rig {
   pick: { directory: FakeDir | null; kept: { token: string; dir: FakeDir } | null };
   kept: Map<string, FakeDir | "gone">;
   forgotten: string[];
+  /** Each question put to api.project.holds. */
+  holdsCalls: { name: string; options: { caseInsensitive?: boolean } | undefined }[];
   setProjectOpen(open: boolean): void;
+  /** Open or close a session: what Sessions publishes as sessions.folders. */
+  setSession(folders: { capture: string; selects: string; output: string; trash: string } | null): void;
+  /** Hold every importFiles call after the first `after` until the returned
+   *  function is called. */
+  pauseImports(after: number): () => void;
 }
 
 /** Each file's metadata: dated by `exif` when its name says (a.NEF → the
  *  `dates` entry for "a"), else undated. */
 export type Dates = Record<string, string>;
 
-export function fakeApi(options: { dates?: Dates } = {}): Rig {
+export function fakeApi(options: { dates?: Dates; project?: Record<string, Uint8Array | number> } = {}): Rig {
   const panels: PanelContribution[] = [];
+  const preferences: SettingsContribution[] = [];
+  let gate: { after: number; open: Promise<void> } | null = null;
   const settings: Record<string, unknown> = {};
   const notices: Notice[] = [];
-  const project = new Map<string, Uint8Array>();
+  let projectDir = fakeDir("Project", options.project);
+  const project = new Map<string, Uint8Array>(projectDir.files());
   const imports: Rig["imports"] = [];
   const kept = new Map<string, FakeDir | "gone">();
   const forgotten: string[] = [];
+  const holdsCalls: Rig["holdsCalls"] = [];
   const pick: Rig["pick"] = { directory: null, kept: null };
   const cardListeners = new Set<(cards: MemoryCard[]) => void>();
   let cards: MemoryCard[] = [];
+  const sessionListeners = new Set<(s: { value: unknown }) => void>();
+  let session: unknown;
 
   const catalog = create<{ photos: CatalogPhoto[] }>()(() => ({ photos: [] }));
   const projectStore = create<{ root: FileSystemDirectoryHandle | null }>()(() => ({
-    root: fakeDir("Project").handle,
+    root: projectDir.handle,
   }));
 
   const readMetadata = async (handle: FileSystemFileHandle | Blob): Promise<FileMetadata | null> => {
@@ -88,9 +107,18 @@ export function fakeApi(options: { dates?: Dates } = {}): Rig {
     };
   };
 
+  const writeProjectFile = async (folder: string, name: string, bytes: Uint8Array) => {
+    let dir = projectDir.handle;
+    for (const segment of folder.split("/").filter(Boolean)) dir = await dir.getDirectoryHandle(segment, { create: true });
+    const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
+    await writable.write(bytes.slice());
+    await writable.close();
+  };
+
   let ids = 0;
   const importFiles = async (batch: readonly IngestFile[], opts: IngestOptions = {}): Promise<IngestResult[]> => {
     imports.push({ names: batch.map((f) => f.name), options: opts });
+    if (gate && imports.length > gate.after) await gate.open;
     if (!projectStore.getState().root) return batch.map((f) => ({ name: f.name, error: "No project is open." }));
     const folder = opts.folder ? `${opts.folder}/` : "";
     let n = 1;
@@ -101,6 +129,7 @@ export function fakeApi(options: { dates?: Dates } = {}): Rig {
       const savedAs = named(f.name);
       const bytes = new Uint8Array(await f.data.arrayBuffer());
       project.set(folder + savedAs, bytes);
+      await writeProjectFile(opts.folder ?? "", savedAs, bytes);
       const id = `p${++ids}`;
       const fileHandle = { getFile: async () => new File([bytes.slice()], savedAs) } as unknown as FileSystemFileHandle;
       catalog.setState((s) => ({ photos: [...s.photos, { id, filename: savedAs, fileHandle } as unknown as CatalogPhoto] }));
@@ -121,17 +150,17 @@ export function fakeApi(options: { dates?: Dates } = {}): Rig {
   const el = React.createElement;
   const Button = ({ variant, size: _s, active: _a, full: _f, children, ...rest }: ButtonProps) =>
     el("button", { ...rest, "data-variant": variant }, children);
-  const Toggle = ({ checked, onChange, label, ariaLabel }: ToggleProps) =>
+  const Toggle = ({ checked, onChange, label, ariaLabel, title, disabled }: ToggleProps) =>
     el(
       "label",
-      null,
-      el("input", { type: "checkbox", checked, "aria-label": ariaLabel, onChange: (e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.checked) }),
+      { title },
+      el("input", { type: "checkbox", checked, disabled, "aria-label": ariaLabel, onChange: (e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.checked) }),
       label,
     );
-  const Select = ({ value, onChange, options: flat, groups, disabled, ariaLabel, title }: SelectProps) =>
+  const Select = ({ value, onChange, options: flat, groups, placeholder, disabled, ariaLabel, title }: SelectProps) =>
     el(
       "select",
-      { value, disabled, "aria-label": ariaLabel, title, onChange: (e: React.ChangeEvent<HTMLSelectElement>) => onChange(e.target.value) },
+      { value, disabled, "aria-label": ariaLabel, title, "data-placeholder": placeholder, onChange: (e: React.ChangeEvent<HTMLSelectElement>) => onChange(e.target.value) },
       [...(flat ?? []), ...(groups ?? []).flatMap((g) => g.items)].map((o) => el("option", { key: o.value, value: o.value }, o.label)),
     );
   const TextInput = ({ value, onChange, ...rest }: TextInputProps) =>
@@ -141,14 +170,17 @@ export function fakeApi(options: { dates?: Dates } = {}): Rig {
   const Field = ({ label, children }: FieldProps) => el("label", null, label, children);
   const Section = ({ title, right, children }: SectionProps) => el("section", { "aria-label": typeof title === "string" ? title : undefined }, el("h3", null, title), right, children);
   const ProgressBar = ({ value, label }: ProgressBarProps) => el("progress", { value, "aria-label": label }, null);
-  const Row = ({ children }: RowProps) => el("div", null, children);
-  const Stack = ({ children, style }: StackProps) => el("div", { style }, children);
+  const Row = ({ children, wrap }: RowProps) => el("div", { "data-wrap": wrap ? "" : undefined }, children);
+  const Stack = ({ children, gap, style }: StackProps) => el("div", { style, "data-gap": gap }, children);
+  const Text = ({ tone = "primary", size = "sm", truncate, role, title, children }: TextProps) =>
+    el("span", { "data-tone": tone, "data-size": size, "data-truncate": truncate ? "" : undefined, role, title }, children);
 
   const members = {
     version: 1,
     extensionId: EXTENSION_ID,
     react: React,
     registerPanel: (c: PanelContribution) => void panels.push(c),
+    registerSettings: (c: SettingsContribution) => void preferences.push(c),
     settings: {
       get: <T>(key: string, fallback: T): T => (key in settings ? (structuredClone(settings[key]) as T) : fallback),
       set: (key: string, value: unknown) => void (settings[key] = structuredClone(value)),
@@ -177,8 +209,37 @@ export function fakeApi(options: { dates?: Dates } = {}): Rig {
         return dir === "gone" ? { problem: "gone" as const } : { folder: dir.handle };
       },
       forgetKeptDirectory: async (token: string) => void forgotten.push(token),
+      holds: async (dir: FileSystemDirectoryHandle, name: string, opts?: { caseInsensitive?: boolean }) => {
+        holdsCalls.push({ name, options: opts });
+        const fold = (n: string) => (opts?.caseInsensitive ? n.normalize("NFC").toLowerCase() : n);
+        for await (const key of dir.keys()) if (fold(key) === fold(name)) return true;
+        return false;
+      },
     },
-    ui: { notify, Button, Toggle, Select, TextInput, NumberInput, Field, Section, ProgressBar, Row, Stack, tokens: { textMuted: "var(--color-text-muted)", textSecondary: "var(--color-text-secondary)", textPrimary: "var(--color-text-primary)" } },
+    variables: {
+      get: (name: string) => (name === "sessions.folders" && session !== undefined ? { value: session } : undefined),
+      subscribe: (name: string, listener: (s: { value: unknown }) => void) => {
+        if (name !== "sessions.folders") throw new Error(`fake API has no variable ${name}`);
+        sessionListeners.add(listener);
+        if (session !== undefined) listener({ value: session });
+        return () => void sessionListeners.delete(listener);
+      },
+    },
+    ui: {
+      notify,
+      Button,
+      Toggle,
+      Select,
+      TextInput,
+      NumberInput,
+      Field,
+      Section,
+      ProgressBar,
+      Row,
+      Stack,
+      Text,
+      tokens: { textSecondary: "var(--color-text-secondary)", textSm: "var(--sl-text-sm)" },
+    },
   };
 
   const strict = <T extends object>(target: T, path: string): T =>
@@ -198,19 +259,37 @@ export function fakeApi(options: { dates?: Dates } = {}): Rig {
   return {
     api: strict(members, "api") as unknown as SafelightAPI,
     panels,
+    preferences,
     settings,
     notices,
     project,
+    get projectDir() {
+      return projectDir;
+    },
     imports,
     kept,
     forgotten,
+    holdsCalls,
     pick,
     setCards(next) {
       cards = next.map((c) => ({ id: c.id, name: c.name, path: `${c.name}\\`, folder: c.dir.handle }));
       for (const listener of cardListeners) listener(cards);
     },
+    setSession(folders) {
+      session = folders;
+      for (const listener of sessionListeners) listener({ value: folders });
+    },
+    pauseImports(after) {
+      let release!: () => void;
+      gate = { after, open: new Promise<void>((resolve) => (release = resolve)) };
+      return () => {
+        gate = null;
+        release();
+      };
+    },
     setProjectOpen(open) {
-      projectStore.setState({ root: open ? fakeDir("Project").handle : null });
+      if (open) projectDir = fakeDir("Project");
+      projectStore.setState({ root: open ? projectDir.handle : null });
     },
   };
 }

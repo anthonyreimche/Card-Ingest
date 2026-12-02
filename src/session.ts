@@ -6,8 +6,8 @@
 
 import { copyShots, type CopyFailure, type CopyProgress } from "./copy";
 import { createLedger, type Ledger } from "./ledger";
-import { groupShots, listCardFiles, planIngest, readCardFiles, type PlannedShot, type Shot } from "./plan";
-import type { AppStore, MemoryCard, NoticeHandle, SafelightAPI } from "./safelight";
+import { groupShots, landingNames, listCardFiles, planIngest, readCardFiles, usesSequence, type PlannedShot, type Shot } from "./plan";
+import type { AppStore, MemoryCard, NoticeHandle, NoticeOptions, SafelightAPI } from "./safelight";
 
 export const EXTENSION_ID = "card-ingest";
 
@@ -49,15 +49,25 @@ export interface IngestState {
   /** Files whose metadata couldn't be read; they are left out. */
   unreadable: number;
   copy: CopyProgress | null;
+  /** The plan a copy is working through, fixed when it starts; null between
+   *  copies. */
+  running: PlannedShot[] | null;
+  /** Stop was asked for; the copy ends after the photo it is on. */
+  stopping: boolean;
   status: string;
   failures: CopyFailure[];
   /** Bumped when the ledger changes, so the plan is worked out again. */
   ledgerVersion: number;
+  /** The open session's Capture folder (the Sessions extension), else null. */
+  captureFolder: string | null;
 }
 
 export interface Session {
   store: AppStore<IngestState>;
   plan(state?: IngestState): PlannedShot[];
+  /** The names a planned shot's files would be saved as in the project now,
+   *  numbered past names its folder already holds. */
+  landingNames(planned: PlannedShot): Promise<string[]>;
   chooseCard(id: string): void;
   chooseFolder(): Promise<void>;
   rescan(): void;
@@ -73,6 +83,11 @@ export interface Session {
 
 const OPTIONS_KEY = "options";
 
+/** What the Sessions extension publishes while a session is open: its folders,
+ *  relative to the project root. */
+const SESSION_VARIABLE = "sessions.folders";
+type SessionFolders = { capture: string; selects: string; output: string; trash: string } | null;
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 function loadOptions(api: SafelightAPI): Options {
@@ -80,9 +95,10 @@ function loadOptions(api: SafelightAPI): Options {
   return { ...DEFAULT_OPTIONS, ...(typeof stored === "object" && stored !== null ? stored : {}) };
 }
 
-function summary(copied: number, failures: number, cancelled: boolean): string {
+function summary(copied: number, failures: number, notBackedUp: number, cancelled: boolean): string {
   const parts = [copied === 0 ? "Nothing was copied." : `Copied ${plural(copied, "file")}.`];
   if (failures > 0) parts.push(`${plural(failures, "file")} couldn't be copied.`);
+  if (notBackedUp > 0) parts.push(`${plural(notBackedUp, "file")} ${notBackedUp === 1 ? "wasn't" : "weren't"} backed up.`);
   if (cancelled) parts.push("Stopped before the rest.");
   return parts.join(" ");
 }
@@ -98,24 +114,37 @@ export function createSession(api: SafelightAPI): Session {
     shots: null,
     unreadable: 0,
     copy: null,
+    running: null,
+    stopping: false,
     status: "",
     failures: [],
     ledgerVersion: 0,
+    captureFolder: api.variables.get<SessionFolders>(SESSION_VARIABLE)?.value?.capture ?? null,
   }));
   let reading: AbortController | null = null;
   let copying: AbortController | null = null;
   let known: Set<string> | null = null;
+  /** A card put in during a copy, offered once the copy ends. */
+  let waiting: string | null = null;
+  // Core keeps a warning up until it is dismissed, so each new notice closes
+  // the last one rather than stacking a stale result above newer ones.
+  let lastNotice: NoticeHandle | null = null;
+  const notify = (options: NoticeOptions): NoticeHandle => {
+    lastNotice?.close();
+    lastNotice = api.ui.notify(options);
+    return lastNotice;
+  };
 
   const saveOptions = (options: Options) => {
     store.setState({ options });
     api.settings.set(OPTIONS_KEY, options);
   };
 
-  async function scan(source: Source): Promise<void> {
+  async function scan(source: Source, keepResult = false): Promise<void> {
     reading?.abort();
     const controller = new AbortController();
     reading = controller;
-    store.setState({ source, phase: "reading", read: null, shots: null, unreadable: 0, status: "", failures: [] });
+    store.setState({ source, phase: "reading", read: null, shots: null, unreadable: 0, ...(keepResult ? {} : { status: "", failures: [] }) });
     try {
       const files = await listCardFiles(source.folder, { isSupported: api.library.isSupportedName, dcim: true });
       if (controller.signal.aborted) return;
@@ -131,16 +160,39 @@ export function createSession(api: SafelightAPI): Session {
     } catch (error) {
       if (controller.signal.aborted) return;
       const reason = error instanceof Error ? error.message : String(error);
-      store.setState({ phase: "idle", read: null, shots: null, status: `Couldn't read ${source.name}: ${reason}` });
+      store.setState({ phase: "idle", read: null, shots: null, status: `${source.name} couldn't be read: ${reason}` });
     } finally {
       if (reading === controller) reading = null;
     }
   }
 
-  function chooseCard(id: string): void {
+  function chooseCard(id: string, keepResult = false): void {
     if (store.getState().phase === "copying") return;
     const card = store.getState().cards.find((c) => c.id === id);
-    if (card) void scan({ kind: "card", id: card.id, name: card.name, folder: card.folder });
+    if (card) void scan({ kind: "card", id: card.id, name: card.name, folder: card.folder }, keepResult);
+  }
+
+  const offerMessage = (card: MemoryCard) => `Card ${card.name} is in. Its photos are ready to copy in the Card Ingest panel.`;
+
+  // The copy that just ended is newer than the card, so its result stays in the
+  // panel and its notice stays up beside the offer.
+  function offerWaitingCard(): void {
+    const id = waiting;
+    waiting = null;
+    const { cards, options } = store.getState();
+    const card = cards.find((c) => c.id === id);
+    if (!card || !options.offerOnInsert) return;
+    chooseCard(card.id, true);
+    api.ui.notify({ message: offerMessage(card), tone: "info" });
+  }
+
+  // A copy keeps its source until it ends, so a card taken out mid-copy is let
+  // go of then rather than when it leaves.
+  function releaseMissingCard(): void {
+    const { source, cards, phase } = store.getState();
+    if (phase === "copying" || source?.kind !== "card" || cards.some((c) => c.id === source.id)) return;
+    reading?.abort();
+    store.setState({ source: null, shots: null, phase: "idle", read: null, unreadable: 0 });
   }
 
   function onCards(cards: MemoryCard[]): void {
@@ -153,27 +205,46 @@ export function createSession(api: SafelightAPI): Session {
     }
     const inserted = cards.filter((c) => !known!.has(c.id));
     known = new Set(cards.map((c) => c.id));
-    if (source?.kind === "card" && !cards.some((c) => c.id === source.id) && phase !== "copying") {
-      reading?.abort();
-      store.setState({ source: null, shots: null, phase: "idle", read: null, unreadable: 0 });
-    }
+    releaseMissingCard();
+    if (waiting !== null && !cards.some((c) => c.id === waiting)) waiting = null;
     const card = inserted[inserted.length - 1];
-    if (!card || !options.offerOnInsert || phase === "copying") return;
+    if (!card || !options.offerOnInsert) return;
+    if (phase === "copying") {
+      waiting = card.id;
+      return;
+    }
     chooseCard(card.id);
-    api.ui.notify({ message: `Card ${card.name} is in. Its photos are ready to copy in the Ingest panel.`, tone: "info" });
+    notify({ message: offerMessage(card), tone: "info" });
   }
 
   const unsubscribe = api.library.onMemoryCards(onCards);
+  const unsubscribeSession = api.variables.subscribe<SessionFolders>(SESSION_VARIABLE, (s) =>
+    store.setState({ captureFolder: s.value?.capture ?? null }),
+  );
 
   function plan(state = store.getState()): PlannedShot[] {
     if (!state.shots) return [];
     const { folderTemplate, nameTemplate, seqStart, skipIngested } = state.options;
     return planIngest(
       state.shots,
-      { folderTemplate, nameTemplate, seqStart },
+      { folderTemplate, nameTemplate, seqStart, baseFolder: state.captureFolder ?? "" },
       api.naming,
       skipIngested ? (key) => ledger.has(key) : () => false,
     );
+  }
+
+  async function landing(planned: PlannedShot): Promise<string[]> {
+    const names = planned.files.map((f) => f.name);
+    const root = api.stores.useProjectStore.getState().root;
+    if (!root || names.length === 0) return names;
+    let dir = root;
+    try {
+      for (const segment of planned.folder.split("/").filter(Boolean)) dir = await dir.getDirectoryHandle(segment);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "NotFoundError") return names;
+      throw error;
+    }
+    return landingNames(names, (name) => api.project.holds(dir, name, { caseInsensitive: true }));
   }
 
   async function openBackup(): Promise<FileSystemDirectoryHandle | null | string> {
@@ -190,40 +261,39 @@ export function createSession(api: SafelightAPI): Session {
     return photo?.fileHandle ? photo.fileHandle.getFile() : null;
   }
 
+  // A copy that can't start takes the last run's problems and result notice
+  // down with it, so they don't read as this attempt's.
+  function refuse(status: string): void {
+    lastNotice?.close();
+    lastNotice = null;
+    store.setState({ status, failures: [] });
+  }
+
   async function start(): Promise<void> {
     const state = store.getState();
     if (state.phase !== "idle" || !state.source) return;
-    if (!api.stores.useProjectStore.getState().root) {
-      store.setState({ status: "Open a project folder to copy the photos into." });
-      return;
-    }
+    if (!api.stores.useProjectStore.getState().root) return refuse("Open a project folder to copy the photos into.");
     const planned = plan(state).filter((p) => p.files.length > 0);
-    if (planned.length === 0) {
-      store.setState({ status: "Everything on this card has been copied already." });
-      return;
-    }
+    if (planned.length === 0) return refuse("Everything on this card has been copied already.");
     let backup: FileSystemDirectoryHandle | null;
     try {
       const opened = await openBackup();
-      if (typeof opened === "string") {
-        store.setState({ status: opened });
-        return;
-      }
+      if (typeof opened === "string") return refuse(opened);
       backup = opened;
     } catch {
-      store.setState({ status: "The backup folder can't be opened just now. Try again in a moment." });
-      return;
+      return refuse("The backup folder can't be opened just now. Try again in a moment.");
     }
 
     const controller = new AbortController();
     copying = controller;
-    store.setState({ phase: "copying", copy: null, status: "", failures: [] });
-    let notice: NoticeHandle | null = api.ui.notify({ message: `Copying from ${state.source.name}…`, progress: 0 });
+    store.setState({ phase: "copying", copy: null, running: planned, stopping: false, status: "", failures: [] });
+    let notice: NoticeHandle | null = notify({ message: `Copying from ${state.source.name}…`, progress: 0 });
     try {
       const report = await copyShots(planned, {
         importFiles: api.library.importFiles,
         readImported,
         backup,
+        backupHolds: (dir, name) => api.project.holds(dir, name, { caseInsensitive: true }),
         verify: state.options.verify,
         remember: (keys) => {
           ledger.add(keys);
@@ -236,24 +306,28 @@ export function createSession(api: SafelightAPI): Session {
         signal: controller.signal,
       });
       const options = store.getState().options;
-      if (options.continueNumbering && report.shotsDone > 0) {
+      const numbered = usesSequence(state.options.folderTemplate) || usesSequence(state.options.nameTemplate);
+      if (options.continueNumbering && numbered && report.shotsDone > 0) {
         saveOptions({ ...options, seqStart: options.seqStart + report.shotsDone });
       }
-      const status = summary(report.copied, report.failures.length, report.cancelled);
-      store.setState({ status, failures: report.failures });
-      notice.close();
+      const status = summary(report.copied, report.failures.length, report.notBackedUp.length, report.cancelled);
+      const problems = [...report.failures, ...report.notBackedUp];
+      store.setState({ status, failures: problems });
       notice = null;
-      api.ui.notify({ message: status, tone: report.failures.length > 0 ? "warning" : "success" });
+      notify({ message: status, tone: problems.length > 0 ? "warning" : "success" });
     } finally {
       notice?.close();
       copying = null;
-      store.setState({ phase: "idle", copy: null });
+      store.setState({ phase: "idle", copy: null, running: null, stopping: false });
+      releaseMissingCard();
+      offerWaitingCard();
     }
   }
 
   return {
     store,
     plan,
+    landingNames: landing,
     chooseCard,
     async chooseFolder() {
       if (store.getState().phase === "copying") return;
@@ -266,7 +340,10 @@ export function createSession(api: SafelightAPI): Session {
     },
     start,
     cancel() {
-      copying?.abort();
+      if (copying) {
+        copying.abort();
+        store.setState({ stopping: true });
+      }
       if (reading) {
         reading.abort();
         store.setState({ phase: "idle", read: null });
@@ -294,6 +371,8 @@ export function createSession(api: SafelightAPI): Session {
     ingestedCount: () => ledger.size(),
     dispose() {
       unsubscribe();
+      unsubscribeSession();
+      waiting = null;
       reading?.abort();
       copying?.abort();
     },

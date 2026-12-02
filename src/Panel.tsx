@@ -1,15 +1,17 @@
 // Card Ingest, a Safelight extension (GPL-3.0-or-later).
 //
-// The Ingest panel: where the photos come from, where and under what names they
+// The Card Ingest panel: where the photos come from, where and under what names they
 // go, the backup, and the run.
 
 import { api, React } from "./rt";
 import type { PlannedShot } from "./plan";
 import type { Session } from "./session";
+import { tokenSeparator } from "./settings";
 
 const FOLDER_VALUE = "folder";
 
 function formatBytes(bytes: number): string {
+  if (bytes === 0) return "0 KB";
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
   if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(0)} MB`;
   return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
@@ -29,15 +31,66 @@ function totals(plan: readonly PlannedShot[]) {
   return { files, bytes, skipped };
 }
 
+const SEPARATOR = /[-_ .]/;
+
+/** `template` with `token` put in place of start…end, a separator added on
+ *  each side where it would otherwise touch other text. Gives the caret after
+ *  the token too. */
+function insertToken(template: string, token: string, start: number, end: number, separator: string): { value: string; caret: number } {
+  const before = template.slice(0, start);
+  const after = template.slice(end);
+  const lead = before && !SEPARATOR.test(before.slice(-1)) ? separator : "";
+  const trail = after && !SEPARATOR.test(after[0]) ? separator : "";
+  const head = `${before}${lead}${token}`;
+  return { value: `${head}${trail}${after}`, caret: head.length };
+}
+
 const TOKENS_TIP = "Tokens such as {yyyy}, {mon}, {day}, {model} and {seq} are filled from each photo's metadata.";
 
+/** How often the first photo's folder is looked at again: a file put there from
+ *  outside Safelight changes nothing the panel watches. */
+const LOOK_AGAIN_MS = 3000;
+
+/** The name the first planned file will be saved as, numbered past names its
+ *  project folder already holds; the planned name until that is known. Held
+ *  while a copy runs, since the copy's own files would make it look taken. */
+function useLandingName(session: Session, first: PlannedShot | undefined, copying: boolean): string | null {
+  const photos = api.stores.useCatalogStore((s) => s.photos.length);
+  const key = first ? [first.folder, ...first.files.map((f) => f.name)].join(" ") : "";
+  const [landed, setLanded] = React.useState<{ key: string; name: string } | null>(null);
+  React.useEffect(() => {
+    if (!first || copying) return;
+    let live = true;
+    const look = () =>
+      session.landingNames(first).then(
+        (names) => live && setLanded((was) => (was?.key === key && was.name === names[0] ? was : { key, name: names[0] })),
+        () => live && setLanded(null),
+      );
+    void look();
+    const timer = setInterval(() => document.hidden || void look(), LOOK_AGAIN_MS);
+    window.addEventListener("focus", look);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", look);
+    };
+  }, [session, key, copying, photos]);
+  if (!first) return null;
+  return landed?.key === key ? landed.name : first.files[0].name;
+}
+
 export function IngestPanel({ session }: { session: Session }) {
-  const { Button, Select, TextInput, NumberInput, Toggle, Field, Section, ProgressBar, Row, Stack, tokens } = api.ui;
-  const { options, cards, source, phase, read, shots, copy, status, failures, unreadable, ledgerVersion } = session.store();
-  const plan = React.useMemo(() => session.plan(), [session, shots, options, ledgerVersion]);
+  const { Button, Select, TextInput, NumberInput, Toggle, Field, Section, ProgressBar, Row, Stack, Text } = api.ui;
+  const { options, cards, source, phase, read, shots, copy, running, stopping, status, failures, unreadable, ledgerVersion, captureFolder } =
+    session.store();
+  const planned = React.useMemo(() => session.plan(), [session, shots, options, ledgerVersion, captureFolder]);
+  const plan = running ?? planned;
+  const caret = React.useRef<{ start: number; end: number } | null>(null);
+  const copying = phase === "copying";
   const { files, bytes, skipped } = totals(plan);
   const first = plan.find((p) => p.files.length > 0);
   const busy = phase !== "idle";
+  const firstName = useLandingName(session, first, copying);
 
   const sourceOptions = [
     ...cards.map((c) => ({ value: c.id, label: `Card ${c.name}` })),
@@ -46,15 +99,22 @@ export function IngestPanel({ session }: { session: Session }) {
   const sourceValue = source?.kind === "card" ? source.id : source ? FOLDER_VALUE : "";
   const tokenGroups = api.naming.tokens.map((g) => ({
     title: g.group,
-    items: g.tokens.map((t) => ({ value: t.insert, label: `${t.label} (${t.sample})` })),
+    items: g.tokens.map((t) => ({ value: t.insert, label: `${t.label} · ${t.sample}` })),
   }));
-  const muted = { color: tokens.textMuted, fontSize: 11 } as const;
-  const oneLine = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } as const;
+  const addToken = (token: string) => {
+    const template = options.nameTemplate;
+    const at = caret.current;
+    const start = Math.min(at?.start ?? template.length, template.length);
+    const end = Math.min(Math.max(at?.end ?? start, start), template.length);
+    const next = insertToken(template, token, start, end, tokenSeparator(api.settings));
+    caret.current = { start: next.caret, end: next.caret };
+    session.setOption("nameTemplate", next.value);
+  };
 
   let summary = "";
-  if (!source) summary = cards.length === 0 ? "Put a memory card in, or choose a folder." : "";
+  if (!source) summary = cards.length === 0 ? "Put a memory card in, or choose a folder." : "Pick a card to copy from, or choose a folder.";
   else if (phase === "reading") summary = read ? `Reading ${read.done.toLocaleString()} of ${read.total.toLocaleString()}…` : "Looking for photos…";
-  else if (shots && shots.length === 0) summary = `No photos on ${source.name}.`;
+  else if (shots && shots.length === 0) summary = `${source.name} has no photos.`;
   else if (shots) {
     summary = files > 0 ? `${plural(files, "file")} to copy, ${formatBytes(bytes)}` : "Everything here has been copied already.";
     if (skipped > 0 && files > 0) summary += ` · ${skipped.toLocaleString()} already copied`;
@@ -73,23 +133,23 @@ export function IngestPanel({ session }: { session: Session }) {
           }
         >
           <Stack gap={6}>
-            <Row gap={6}>
-              <div style={{ flex: 1, minWidth: 0 }}>
+            <Row gap={6} wrap>
+              <div style={{ flex: "1 1 120px", minWidth: 0 }}>
                 <Select
                   value={sourceValue}
                   onChange={(id) => id !== FOLDER_VALUE && session.chooseCard(id)}
                   options={sourceOptions}
-                  placeholder="No card"
-                  disabled={phase === "copying" || sourceOptions.length === 0}
+                  placeholder={cards.length > 0 ? "Pick a card" : "No card"}
+                  disabled={copying || sourceOptions.length === 0}
                   ariaLabel="Source"
                 />
               </div>
-              <Button variant="secondary" size="sm" disabled={phase === "copying"} onClick={() => void session.chooseFolder()} title="Copy from a folder instead of a card">
+              <Button variant="secondary" size="sm" disabled={copying} onClick={() => void session.chooseFolder()} title="Copy from a folder instead of a card">
                 Choose folder…
               </Button>
             </Row>
             {phase === "reading" && <ProgressBar value={read && read.total > 0 ? read.done / read.total : 0} label="Reading the card" />}
-            {summary && <div style={muted}>{summary}</div>}
+            {summary && <Text tone="muted">{summary}</Text>}
           </Stack>
         </Section>
 
@@ -99,7 +159,7 @@ export function IngestPanel({ session }: { session: Session }) {
               <TextInput
                 value={options.folderTemplate}
                 onChange={(v) => session.setOption("folderTemplate", v)}
-                disabled={phase === "copying"}
+                disabled={copying}
                 aria-label="Project folder"
                 title={`The folder in the project each photo goes to, "/" between folders. Empty for the project's own folder. ${TOKENS_TIP}`}
               />
@@ -109,16 +169,21 @@ export function IngestPanel({ session }: { session: Session }) {
                 <TextInput
                   value={options.nameTemplate}
                   onChange={(v) => session.setOption("nameTemplate", v)}
-                  disabled={phase === "copying"}
+                  onSelect={(e: React.SyntheticEvent<HTMLInputElement>) => {
+                    const input = e.currentTarget;
+                    const start = input.selectionStart ?? input.value.length;
+                    caret.current = { start, end: input.selectionEnd ?? start };
+                  }}
+                  disabled={copying}
                   aria-label="File name"
-                  title={`Each photo's new name, without its extension. {name} keeps the card's name. A RAW and its JPEG get one name. ${TOKENS_TIP}`}
+                  title={`Each photo's new name, without its extension. {name} keeps the card's name as it is. A RAW and its JPEG get one name. ${TOKENS_TIP}`}
                 />
                 <Select
                   value=""
-                  onChange={(token) => session.setOption("nameTemplate", `${options.nameTemplate}${token}`)}
+                  onChange={addToken}
                   groups={tokenGroups}
                   placeholder="Add a token…"
-                  disabled={phase === "copying"}
+                  disabled={copying}
                   ariaLabel="Add a token to the file name"
                 />
               </Stack>
@@ -129,59 +194,79 @@ export function IngestPanel({ session }: { session: Session }) {
                   value={options.seqStart}
                   onChange={(v) => session.setOption("seqStart", Math.max(0, Math.round(v)))}
                   min={0}
-                  disabled={phase === "copying"}
+                  disabled={copying}
                   aria-label="Start number"
-                  title="What {seq} counts from"
+                  title="What {seq} and {letter} count from (1 is a)"
                 />
-                <span title="After an ingest, the start number moves on past the numbers it used">
-                  <Toggle
-                    checked={options.continueNumbering}
-                    onChange={(v) => session.setOption("continueNumbering", v)}
-                    label="Continue"
-                    ariaLabel="Continue numbering"
-                  />
-                </span>
+                <Toggle
+                  checked={options.continueNumbering}
+                  onChange={(v) => session.setOption("continueNumbering", v)}
+                  label="Continue"
+                  ariaLabel="Continue numbering"
+                  disabled={copying}
+                  title="After an ingest, the start number moves on past the numbers it used"
+                />
               </Row>
             </Field>
-            {first && (
-              <div style={muted} title={`Where the first photo will go: ${[first.folder, first.files[0].name].filter(Boolean).join("/")}`}>
-                {first.folder && <div style={oneLine}>{first.folder}/</div>}
-                <div style={oneLine}>{first.files[0].name}</div>
-              </div>
+            {first && firstName && (
+              <Text tone="muted" title={`Where the first photo will go: ${[first.folder, firstName].filter(Boolean).join("/")}`}>
+                {first.folder && <Text tone="muted" truncate>{first.folder}/</Text>}
+                <Text tone="muted" truncate>{firstName}</Text>
+              </Text>
             )}
           </Stack>
         </Section>
 
         <Section title="Backup">
-          <Row gap={6}>
-            <div style={{ ...oneLine, flex: 1, minWidth: 0, fontSize: 12, color: tokens.textPrimary }} title={options.backupName ?? undefined}>
-              {options.backupName ?? <span style={muted}>None</span>}
+          <Row gap={6} wrap>
+            <div style={{ flex: "1 1 80px", minWidth: 0 }}>
+              {options.backupName ? (
+                <Text truncate title={options.backupName}>
+                  {options.backupName}
+                </Text>
+              ) : (
+                <Text tone="muted">None</Text>
+              )}
             </div>
-            <Button variant="secondary" size="sm" disabled={phase === "copying"} onClick={() => void session.chooseBackup()} title="A second folder, on another drive, that gets a copy of every file as it is copied">
-              {options.backupName ? "Change…" : "Choose…"}
-            </Button>
-            {options.backupName && (
-              <Button variant="ghost" size="sm" disabled={phase === "copying"} onClick={() => void session.clearBackup()}>
-                Remove
+            <Row gap={6}>
+              <Button variant="secondary" size="sm" disabled={copying} onClick={() => void session.chooseBackup()} title="A second folder, on another drive, that gets a copy of every file as it is copied">
+                {options.backupName ? "Change…" : "Choose…"}
               </Button>
-            )}
+              {options.backupName && (
+                <Button variant="ghost" size="sm" disabled={copying} onClick={() => void session.clearBackup()}>
+                  Remove
+                </Button>
+              )}
+            </Row>
           </Row>
         </Section>
 
         <Section title="Options">
           <Stack gap={6}>
-            <span title="Read every copy back and compare it with the card. Slower.">
-              <Toggle checked={options.verify} onChange={(v) => session.setOption("verify", v)} label="Verify copies" />
-            </span>
-            <span title="Files copied off a card before are left out, so putting a card in again copies only what is new">
-              <Toggle checked={options.skipIngested} onChange={(v) => session.setOption("skipIngested", v)} label="Skip files already copied" />
-            </span>
-            <span title="When a card is put in, make it the source and say so">
-              <Toggle checked={options.offerOnInsert} onChange={(v) => session.setOption("offerOnInsert", v)} label="Offer when a card is put in" />
-            </span>
+            <Toggle
+              checked={options.verify}
+              onChange={(v) => session.setOption("verify", v)}
+              label="Verify copies"
+              disabled={copying}
+              title="Read every copy back and compare it with the card. Slower."
+            />
+            <Toggle
+              checked={options.skipIngested}
+              onChange={(v) => session.setOption("skipIngested", v)}
+              label="Skip files already copied"
+              disabled={copying}
+              title="Files copied off a card before are left out, so putting a card in again copies only what is new"
+            />
+            <Toggle
+              checked={options.offerOnInsert}
+              onChange={(v) => session.setOption("offerOnInsert", v)}
+              label="Offer new cards"
+              disabled={copying}
+              title="When a card is put in, make it the source and say so"
+            />
             <div>
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="sm"
                 disabled={busy || session.ingestedCount() === 0}
                 onClick={() => session.forgetIngested()}
@@ -194,31 +279,32 @@ export function IngestPanel({ session }: { session: Session }) {
         </Section>
 
         <Stack gap={6}>
-          {phase === "copying" ? (
-            <Button variant="secondary" full onClick={() => session.cancel()} title="Stop after the photo being copied">
-              Stop
-            </Button>
-          ) : (
-            <Button variant="primary" full disabled={busy || files === 0} onClick={() => void session.start()}>
-              {files > 0 ? `Copy ${plural(files, "file")}` : "Copy"}
-            </Button>
+          <Button variant="primary" full disabled={busy || files === 0} onClick={() => void session.start()}>
+            {files > 0 ? `Copy ${plural(files, "file")}` : "Copy"}
+          </Button>
+          {copying && (
+            <div>
+              <Button variant="secondary" size="sm" disabled={stopping} onClick={() => session.cancel()} title="Stop after the photo being copied">
+                Stop
+              </Button>
+            </div>
           )}
           {copy && <ProgressBar value={copy.bytesTotal > 0 ? copy.bytesDone / copy.bytesTotal : 0} label="Copying" />}
           {copy && (
-            <div style={muted}>
+            <Text tone="muted">
               {copy.filesDone.toLocaleString()} of {plural(copy.filesTotal, "file")}, {formatBytes(copy.bytesDone)} of {formatBytes(copy.bytesTotal)}
-            </div>
+            </Text>
           )}
-          {status && <div style={{ fontSize: 11 }}>{status}</div>}
+          {status && <Text>{status}</Text>}
           {failures.length > 0 && (
-            <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11, color: tokens.textSecondary }}>
+            <Stack gap={6}>
               {failures.slice(0, 20).map((f, i) => (
-                <li key={`${f.name}-${i}`}>
+                <Text key={`${f.name}-${i}`} tone="secondary">
                   {f.name}: {f.reason}
-                </li>
+                </Text>
               ))}
-              {failures.length > 20 && <li>and {(failures.length - 20).toLocaleString()} more</li>}
-            </ul>
+              {failures.length > 20 && <Text tone="secondary">and {(failures.length - 20).toLocaleString()} more</Text>}
+            </Stack>
           )}
         </Stack>
       </Stack>
