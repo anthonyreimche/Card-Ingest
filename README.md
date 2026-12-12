@@ -18,6 +18,10 @@ The panel reads each photo's metadata first, which takes a few seconds for a ful
 
 A name already in the project folder gets a number (`DSC_0001-2.NEF`), so photos from two cards that number their files the same both arrive, and the panel shows the first photo under the name it will get. The card itself is only read: nothing on it is changed, moved or erased.
 
+## Languages
+
+From 1.2.0, on Safelight 3.2.11 or newer, the panel, its notices and Preferences ▸ Card Ingest follow Safelight's language: English, French, German, Simplified Chinese and Traditional Chinese. The translations are in `locales/`, keyed by the English text. The token names in **Add a token** come from Safelight and read as it gives them.
+
 ## Install and develop
 
 ```bash
@@ -25,6 +29,6 @@ npm install
 npm run check    # typecheck, build, then test
 ```
 
-Needs Safelight 3.2.9 (`api.library.readMetadata`, `onMemoryCards`, `isSupportedName`, `importFiles` with `unique`, `api.naming`, `api.project.holds`, and the UI kit's `Text` and Toggle `title` and `disabled`). Install **Developer Tools** from the Extensions store to load it from this folder; Safelight reads `dist/index.js`. The tests read core's naming code from a Safelight checkout beside this folder (`../SafeLight`).
+Needs Safelight 3.2.11 (`api.i18n`, `api.library.readMetadata`, `onMemoryCards`, `isSupportedName`, `importFiles` with `unique`, `api.naming`, `api.project.holds`, and the UI kit's `Text` and Toggle `title` and `disabled`). Install **Developer Tools** from the Extensions store to load it from this folder; Safelight reads `dist/index.js`. The tests read core's naming code from a Safelight checkout beside this folder (`../SafeLight`).
 
 GPL-3.0-or-later.

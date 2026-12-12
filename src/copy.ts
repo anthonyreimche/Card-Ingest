@@ -9,6 +9,7 @@
 
 import type { PlannedShot } from "./plan";
 import type { IngestFile, IngestOptions, IngestResult } from "./safelight";
+import { english, type Translate } from "./text";
 
 export interface CopyProgress {
   filesDone: number;
@@ -49,6 +50,8 @@ export interface CopyDeps {
   remember(keys: string[]): void;
   onProgress?(progress: CopyProgress): void;
   signal?: AbortSignal;
+  /** Words the reasons; English when left out. */
+  t?: Translate;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -80,27 +83,30 @@ async function backUp(
   data: Blob,
   verify: boolean,
   holds: CopyDeps["backupHolds"],
+  t: Translate,
 ): Promise<string | null> {
   try {
     const dir = await folderIn(root, folder);
     if (await holds(dir, name)) {
-      const what = name === source ? "A file of that name" : `“${name}”`;
-      return `${what} is already in the backup folder, so it wasn't backed up.`;
+      return name === source
+        ? t("A file of that name is already in the backup folder, so it wasn't backed up.")
+        : t("“{name}” is already in the backup folder, so it wasn't backed up.", { name });
     }
     const handle = await dir.getFileHandle(name, { create: true });
     const writable = await handle.createWritable();
     await writable.write(data);
     await writable.close();
-    if (verify && !(await sameBytes(data, await handle.getFile()))) return "The backup copy didn't match the card.";
+    if (verify && !(await sameBytes(data, await handle.getFile()))) return t("The backup copy didn't match the card.");
     return null;
   } catch (error) {
-    return `Couldn't back it up: ${message(error)}`;
+    return t("Couldn't back it up: {error}", { error: message(error) });
   }
 }
 
 /** Copy the planned shots, in order, and say how it went. A failure costs only
  *  its own file; a cancel stops before the next shot. */
 export async function copyShots(plan: readonly PlannedShot[], deps: CopyDeps): Promise<CopyReport> {
+  const t = deps.t ?? english;
   const shots = plan.filter((p) => p.files.length > 0);
   const progress: CopyProgress = {
     filesDone: 0,
@@ -122,7 +128,7 @@ export async function copyShots(plan: readonly PlannedShot[], deps: CopyDeps): P
       try {
         read.push({ name, key, source: file.name, data: await file.handle.getFile() });
       } catch (error) {
-        fail(file.name, `Couldn't read it from the card: ${message(error)}`);
+        fail(file.name, t("Couldn't read it from the card: {error}", { error: message(error) }));
       }
     }
 
@@ -138,11 +144,11 @@ export async function copyShots(plan: readonly PlannedShot[], deps: CopyDeps): P
       }
       const savedAs = result.savedAs ?? result.name;
       if (deps.verify && !(await sameBytes(data, await deps.readImported(result.id).catch(() => null)))) {
-        fail(source, "The copy in the project didn't match the card.");
+        fail(source, t("The copy in the project didn't match the card."));
         continue;
       }
       landed.push(key);
-      const backupError = deps.backup ? await backUp(deps.backup, planned.folder, savedAs, source, data, deps.verify, deps.backupHolds) : null;
+      const backupError = deps.backup ? await backUp(deps.backup, planned.folder, savedAs, source, data, deps.verify, deps.backupHolds, t) : null;
       if (backupError) report.notBackedUp.push({ name: source, reason: backupError });
     }
     if (landed.length > 0) {

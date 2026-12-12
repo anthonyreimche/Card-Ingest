@@ -1,7 +1,7 @@
 {
   "id": "card-ingest",
   "name": "Card Ingest",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Copy photos off a memory card into the project: each one lands in the grid as soon as it is copied, so you can rate and tag while the rest copies. Files go into dated folders and are renamed from their metadata as they come in, a second copy goes to a backup folder at the same time, copies can be checked against the card, and putting a card in again copies only what is new.",
   "author": "Anthony Reimche",
   "main": "dist/index.js",
@@ -10,5 +10,8 @@
   "keywords": ["ingest", "import", "memory card", "sd card", "cfexpress", "copy", "backup", "rename", "dcim", "offload"],
   "repository": "anthonyreimche/Card-Ingest",
   "worksWith": ["anthonyreimche/Library"],
-  "minAppVersion": "3.2.9"
+  "minAppVersion": "3.2.11",
+  "languages": {
+    "available": ["en", "fr", "de", "zh-Hans", "zh-Hant"]
+  }
 }

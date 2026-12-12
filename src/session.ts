@@ -8,6 +8,7 @@ import { copyShots, type CopyFailure, type CopyProgress } from "./copy";
 import { createLedger, type Ledger } from "./ledger";
 import { groupShots, landingNames, listCardFiles, planIngest, readCardFiles, usesSequence, type PlannedShot, type Shot } from "./plan";
 import type { AppStore, MemoryCard, NoticeHandle, NoticeOptions, SafelightAPI } from "./safelight";
+import type { Translate } from "./text";
 
 export const EXTENSION_ID = "card-ingest";
 
@@ -88,22 +89,21 @@ const OPTIONS_KEY = "options";
 const SESSION_VARIABLE = "sessions.folders";
 type SessionFolders = { capture: string; selects: string; output: string; trash: string } | null;
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
-
 function loadOptions(api: SafelightAPI): Options {
   const stored = api.settings.get<Partial<Options>>(OPTIONS_KEY, {});
   return { ...DEFAULT_OPTIONS, ...(typeof stored === "object" && stored !== null ? stored : {}) };
 }
 
-function summary(copied: number, failures: number, notBackedUp: number, cancelled: boolean): string {
-  const parts = [copied === 0 ? "Nothing was copied." : `Copied ${plural(copied, "file")}.`];
-  if (failures > 0) parts.push(`${plural(failures, "file")} couldn't be copied.`);
-  if (notBackedUp > 0) parts.push(`${plural(notBackedUp, "file")} ${notBackedUp === 1 ? "wasn't" : "weren't"} backed up.`);
-  if (cancelled) parts.push("Stopped before the rest.");
+function summary(t: Translate, copied: number, failures: number, notBackedUp: number, cancelled: boolean): string {
+  const parts = [copied === 0 ? t("Nothing was copied.") : t("Copied {count} files.", { count: copied })];
+  if (failures > 0) parts.push(t("{count} files couldn't be copied.", { count: failures }));
+  if (notBackedUp > 0) parts.push(t("{count} files weren't backed up.", { count: notBackedUp }));
+  if (cancelled) parts.push(t("Stopped before the rest."));
   return parts.join(" ");
 }
 
 export function createSession(api: SafelightAPI): Session {
+  const t: Translate = (key, values) => api.i18n.t(key, values);
   const ledger: Ledger = createLedger(api.settings);
   const store = api.stores.create<IngestState>()(() => ({
     options: loadOptions(api),
@@ -160,7 +160,7 @@ export function createSession(api: SafelightAPI): Session {
     } catch (error) {
       if (controller.signal.aborted) return;
       const reason = error instanceof Error ? error.message : String(error);
-      store.setState({ phase: "idle", read: null, shots: null, status: `${source.name} couldn't be read: ${reason}` });
+      store.setState({ phase: "idle", read: null, shots: null, status: t("{name} couldn't be read: {reason}", { name: source.name, reason }) });
     } finally {
       if (reading === controller) reading = null;
     }
@@ -172,7 +172,7 @@ export function createSession(api: SafelightAPI): Session {
     if (card) void scan({ kind: "card", id: card.id, name: card.name, folder: card.folder }, keepResult);
   }
 
-  const offerMessage = (card: MemoryCard) => `Card ${card.name} is in. Its photos are ready to copy in the Card Ingest panel.`;
+  const offerMessage = (card: MemoryCard) => t("Card {name} is in. Its photos are ready to copy in the Card Ingest panel.", { name: card.name });
 
   // The copy that just ended is newer than the card, so its result stays in the
   // panel and its notice stays up beside the offer.
@@ -252,8 +252,12 @@ export function createSession(api: SafelightAPI): Session {
     if (!backupToken) return null;
     const kept = await api.project.openKeptDirectory(backupToken);
     if ("folder" in kept) return kept.folder;
-    const name = backupName ?? "The backup folder";
-    return kept.problem === "unwritable" ? `${name} can't be written to.` : `${name} can't be found. Is its drive connected?`;
+    if (kept.problem === "unwritable") {
+      return backupName ? t("{name} can't be written to.", { name: backupName }) : t("The backup folder can't be written to.");
+    }
+    return backupName
+      ? t("{name} can't be found. Is its drive connected?", { name: backupName })
+      : t("The backup folder can't be found. Is its drive connected?");
   }
 
   async function readImported(id: string): Promise<Blob | null> {
@@ -272,22 +276,22 @@ export function createSession(api: SafelightAPI): Session {
   async function start(): Promise<void> {
     const state = store.getState();
     if (state.phase !== "idle" || !state.source) return;
-    if (!api.stores.useProjectStore.getState().root) return refuse("Open a project folder to copy the photos into.");
+    if (!api.stores.useProjectStore.getState().root) return refuse(t("Open a project folder to copy the photos into."));
     const planned = plan(state).filter((p) => p.files.length > 0);
-    if (planned.length === 0) return refuse("Everything on this card has been copied already.");
+    if (planned.length === 0) return refuse(t("Everything on this card has been copied already."));
     let backup: FileSystemDirectoryHandle | null;
     try {
       const opened = await openBackup();
       if (typeof opened === "string") return refuse(opened);
       backup = opened;
     } catch {
-      return refuse("The backup folder can't be opened just now. Try again in a moment.");
+      return refuse(t("The backup folder can't be opened just now. Try again in a moment."));
     }
 
     const controller = new AbortController();
     copying = controller;
     store.setState({ phase: "copying", copy: null, running: planned, stopping: false, status: "", failures: [] });
-    let notice: NoticeHandle | null = notify({ message: `Copying from ${state.source.name}…`, progress: 0 });
+    let notice: NoticeHandle | null = notify({ message: t("Copying from {name}…", { name: state.source.name }), progress: 0 });
     try {
       const report = await copyShots(planned, {
         importFiles: api.library.importFiles,
@@ -304,13 +308,14 @@ export function createSession(api: SafelightAPI): Session {
           notice?.update({ progress: copy.bytesTotal > 0 ? copy.bytesDone / copy.bytesTotal : 1 });
         },
         signal: controller.signal,
+        t,
       });
       const options = store.getState().options;
       const numbered = usesSequence(state.options.folderTemplate) || usesSequence(state.options.nameTemplate);
       if (options.continueNumbering && numbered && report.shotsDone > 0) {
         saveOptions({ ...options, seqStart: options.seqStart + report.shotsDone });
       }
-      const status = summary(report.copied, report.failures.length, report.notBackedUp.length, report.cancelled);
+      const status = summary(t, report.copied, report.failures.length, report.notBackedUp.length, report.cancelled);
       const problems = [...report.failures, ...report.notBackedUp];
       store.setState({ status, failures: problems });
       notice = null;

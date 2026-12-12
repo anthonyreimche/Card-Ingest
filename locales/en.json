@@ -1,0 +1,30 @@
+{
+  "{count} files to copy, {size}": {
+    "one": "{count} file to copy, {size}",
+    "other": "{count} files to copy, {size}"
+  },
+  "{count} files couldn't be read": {
+    "one": "{count} file couldn't be read",
+    "other": "{count} files couldn't be read"
+  },
+  "Copy {count} files": {
+    "one": "Copy {count} file",
+    "other": "Copy {count} files"
+  },
+  "{done} of {count} files, {bytesDone} of {bytesTotal}": {
+    "one": "{done} of {count} file, {bytesDone} of {bytesTotal}",
+    "other": "{done} of {count} files, {bytesDone} of {bytesTotal}"
+  },
+  "Copied {count} files.": {
+    "one": "Copied {count} file.",
+    "other": "Copied {count} files."
+  },
+  "{count} files couldn't be copied.": {
+    "one": "{count} file couldn't be copied.",
+    "other": "{count} files couldn't be copied."
+  },
+  "{count} files weren't backed up.": {
+    "one": "{count} file wasn't backed up.",
+    "other": "{count} files weren't backed up."
+  }
+}

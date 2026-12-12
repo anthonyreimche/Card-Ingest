@@ -43,8 +43,7 @@ var s = "folder";
 function c(e) {
 	return e === 0 ? "0 KB" : e >= 1e9 ? `${(e / 1e9).toFixed(1)} GB` : e >= 1e6 ? `${(e / 1e6).toFixed(0)} MB` : `${Math.max(1, Math.round(e / 1e3))} KB`;
 }
-var l = (e, t, n = `${t}s`) => `${e.toLocaleString()} ${e === 1 ? t : n}`;
-function u(e) {
+function l(e) {
 	let t = 0, n = 0, r = 0;
 	for (let i of e) {
 		t += i.files.length, r += i.skipped;
@@ -56,16 +55,16 @@ function u(e) {
 		skipped: r
 	};
 }
-var d = /[-_ .]/;
-function f(e, t, n, r, i) {
-	let a = e.slice(0, n), o = e.slice(r), s = a && !d.test(a.slice(-1)) ? i : "", c = o && !d.test(o[0]) ? i : "", l = `${a}${s}${t}`;
+var u = /[-_ .]/;
+function d(e, t, n, r, i) {
+	let a = e.slice(0, n), o = e.slice(r), s = a && !u.test(a.slice(-1)) ? i : "", c = o && !u.test(o[0]) ? i : "", l = `${a}${s}${t}`;
 	return {
 		value: `${l}${c}${o}`,
 		caret: l.length
 	};
 }
-var p = "Tokens such as {yyyy}, {mon}, {day}, {model} and {seq} are filled from each photo's metadata.", m = 3e3;
-function h(n, r, i) {
+var f = 3e3;
+function p(n, r, i) {
 	let a = t.stores.useCatalogStore((e) => e.photos.length), o = r ? [r.folder, ...r.files.map((e) => e.name)].join(" ") : "", [s, c] = e.useState(null);
 	return e.useEffect(() => {
 		if (!r || i) return;
@@ -74,7 +73,7 @@ function h(n, r, i) {
 			name: t[0]
 		}), () => e && c(null));
 		t();
-		let a = setInterval(() => document.hidden || void t(), m);
+		let a = setInterval(() => document.hidden || void t(), f);
 		return window.addEventListener("focus", t), () => {
 			e = !1, clearInterval(a), window.removeEventListener("focus", t);
 		};
@@ -85,269 +84,315 @@ function h(n, r, i) {
 		a
 	]), r ? s?.key === o ? s.name : r.files[0].name : null;
 }
-function g({ session: n }) {
-	let { Button: r, Select: i, TextInput: a, NumberInput: d, Toggle: m, Field: g, Section: _, ProgressBar: v, Row: y, Stack: b, Text: x } = t.ui, { options: S, cards: C, source: w, phase: T, read: E, shots: D, copy: O, running: k, stopping: A, status: j, failures: M, unreadable: N, ledgerVersion: P, captureFolder: F } = n.store(), I = e.useMemo(() => n.plan(), [
+function m({ session: n }) {
+	let r = t.i18n.useT(), { Button: i, Select: a, TextInput: u, NumberInput: f, Toggle: m, Field: h, Section: g, ProgressBar: _, Row: v, Stack: y, Text: b } = t.ui, { options: x, cards: S, source: C, phase: w, read: T, shots: E, copy: D, running: O, stopping: k, status: A, failures: j, unreadable: M, ledgerVersion: N, captureFolder: P } = n.store(), F = e.useMemo(() => n.plan(), [
 		n,
-		D,
-		S,
-		P,
-		F
-	]), L = k ?? I, R = e.useRef(null), z = T === "copying", { files: B, bytes: V, skipped: H } = u(L), U = L.find((e) => e.files.length > 0), W = T !== "idle", G = h(n, U, z), K = [...C.map((e) => ({
+		E,
+		x,
+		N,
+		P
+	]), I = O ?? F, L = e.useRef(null), R = w === "copying", { files: z, bytes: B, skipped: V } = l(I), H = I.find((e) => e.files.length > 0), U = w !== "idle", W = p(n, H, R), G = [...S.map((e) => ({
 		value: e.id,
-		label: `Card ${e.name}`
-	})), ...w?.kind === "folder" ? [{
+		label: r("Card {name}", { name: e.name })
+	})), ...C?.kind === "folder" ? [{
 		value: s,
-		label: w.name
-	}] : []], q = w?.kind === "card" ? w.id : w ? s : "", J = t.naming.tokens.map((e) => ({
+		label: C.name
+	}] : []], K = C?.kind === "card" ? C.id : C ? s : "", q = t.naming.tokens.map((e) => ({
 		title: e.group,
 		items: e.tokens.map((e) => ({
 			value: e.insert,
 			label: `${e.label} · ${e.sample}`
 		}))
-	})), Y = (e) => {
-		let r = S.nameTemplate, i = R.current, a = Math.min(i?.start ?? r.length, r.length), s = f(r, e, a, Math.min(Math.max(i?.end ?? a, a), r.length), o(t.settings));
-		R.current = {
+	})), J = (e) => {
+		let r = x.nameTemplate, i = L.current, a = Math.min(i?.start ?? r.length, r.length), s = d(r, e, a, Math.min(Math.max(i?.end ?? a, a), r.length), o(t.settings));
+		L.current = {
 			start: s.caret,
 			end: s.caret
 		}, n.setOption("nameTemplate", s.value);
-	}, X = "";
-	return w ? T === "reading" ? X = E ? `Reading ${E.done.toLocaleString()} of ${E.total.toLocaleString()}…` : "Looking for photos…" : D && D.length === 0 ? X = `${w.name} has no photos.` : D && (X = B > 0 ? `${l(B, "file")} to copy, ${c(V)}` : "Everything here has been copied already.", H > 0 && B > 0 && (X += ` · ${H.toLocaleString()} already copied`), N > 0 && (X += ` · ${l(N, "file")} couldn't be read`)) : X = C.length === 0 ? "Put a memory card in, or choose a folder." : "Pick a card to copy from, or choose a folder.", /* @__PURE__ */ e.createElement("div", { style: { padding: 12 } }, /* @__PURE__ */ e.createElement(b, { gap: 12 }, /* @__PURE__ */ e.createElement(_, {
-		title: "Source",
-		right: /* @__PURE__ */ e.createElement(r, {
+	}, Y = "";
+	return C ? w === "reading" ? Y = T ? r("Reading {done} of {total}…", {
+		done: T.done.toLocaleString(),
+		total: T.total.toLocaleString()
+	}) : r("Looking for photos…") : E && E.length === 0 ? Y = r("{name} has no photos.", { name: C.name }) : E && (Y = z > 0 ? r("{count} files to copy, {size}", {
+		count: z,
+		size: c(B)
+	}) : r("Everything here has been copied already."), V > 0 && z > 0 && (Y += ` · ${r("{count} already copied", { count: V })}`), M > 0 && (Y += ` · ${r("{count} files couldn't be read", { count: M })}`)) : Y = S.length === 0 ? r("Put a memory card in, or choose a folder.") : r("Pick a card to copy from, or choose a folder."), /* @__PURE__ */ e.createElement("div", { style: { padding: 12 } }, /* @__PURE__ */ e.createElement(y, { gap: 12 }, /* @__PURE__ */ e.createElement(g, {
+		title: r("Source"),
+		right: /* @__PURE__ */ e.createElement(i, {
 			variant: "ghost",
 			size: "sm",
-			disabled: !w || W,
+			disabled: !C || U,
 			onClick: () => n.rescan(),
-			title: "Look at the source again"
-		}, "Rescan")
-	}, /* @__PURE__ */ e.createElement(b, { gap: 6 }, /* @__PURE__ */ e.createElement(y, {
+			title: r("Look at the source again")
+		}, r("Rescan"))
+	}, /* @__PURE__ */ e.createElement(y, { gap: 6 }, /* @__PURE__ */ e.createElement(v, {
 		gap: 6,
 		wrap: !0
 	}, /* @__PURE__ */ e.createElement("div", { style: {
 		flex: "1 1 120px",
 		minWidth: 0
-	} }, /* @__PURE__ */ e.createElement(i, {
-		value: q,
+	} }, /* @__PURE__ */ e.createElement(a, {
+		value: K,
 		onChange: (e) => e !== s && n.chooseCard(e),
-		options: K,
-		placeholder: C.length > 0 ? "Pick a card" : "No card",
-		disabled: z || K.length === 0,
-		ariaLabel: "Source"
-	})), /* @__PURE__ */ e.createElement(r, {
+		options: G,
+		placeholder: S.length > 0 ? r("Pick a card") : r("No card"),
+		disabled: R || G.length === 0,
+		ariaLabel: r("Source")
+	})), /* @__PURE__ */ e.createElement(i, {
 		variant: "secondary",
 		size: "sm",
-		disabled: z,
+		disabled: R,
 		onClick: () => void n.chooseFolder(),
-		title: "Copy from a folder instead of a card"
-	}, "Choose folder…")), T === "reading" && /* @__PURE__ */ e.createElement(v, {
-		value: E && E.total > 0 ? E.done / E.total : 0,
-		label: "Reading the card"
-	}), X && /* @__PURE__ */ e.createElement(x, { tone: "muted" }, X))), /* @__PURE__ */ e.createElement(_, { title: "Destination" }, /* @__PURE__ */ e.createElement(b, { gap: 8 }, /* @__PURE__ */ e.createElement(g, { label: "Project folder" }, /* @__PURE__ */ e.createElement(a, {
-		value: S.folderTemplate,
+		title: r("Copy from a folder instead of a card")
+	}, r("Choose folder…"))), w === "reading" && /* @__PURE__ */ e.createElement(_, {
+		value: T && T.total > 0 ? T.done / T.total : 0,
+		label: r("Reading the card")
+	}), Y && /* @__PURE__ */ e.createElement(b, { tone: "muted" }, Y))), /* @__PURE__ */ e.createElement(g, { title: r("Destination") }, /* @__PURE__ */ e.createElement(y, { gap: 8 }, /* @__PURE__ */ e.createElement(h, { label: r("Project folder") }, /* @__PURE__ */ e.createElement(u, {
+		value: x.folderTemplate,
 		onChange: (e) => n.setOption("folderTemplate", e),
-		disabled: z,
-		"aria-label": "Project folder",
-		title: `The folder in the project each photo goes to, "/" between folders. Empty for the project's own folder. ${p}`
-	})), /* @__PURE__ */ e.createElement(g, { label: "File name" }, /* @__PURE__ */ e.createElement(b, { gap: 4 }, /* @__PURE__ */ e.createElement(a, {
-		value: S.nameTemplate,
+		disabled: R,
+		"aria-label": r("Project folder"),
+		title: r("The folder in the project each photo goes to, \"/\" between folders. Empty for the project's own folder. Tokens such as {yyyy}, {mon}, {day}, {model} and {seq} are filled from each photo's metadata.")
+	})), /* @__PURE__ */ e.createElement(h, { label: r("File name") }, /* @__PURE__ */ e.createElement(y, { gap: 4 }, /* @__PURE__ */ e.createElement(u, {
+		value: x.nameTemplate,
 		onChange: (e) => n.setOption("nameTemplate", e),
 		onSelect: (e) => {
 			let t = e.currentTarget, n = t.selectionStart ?? t.value.length;
-			R.current = {
+			L.current = {
 				start: n,
 				end: t.selectionEnd ?? n
 			};
 		},
-		disabled: z,
-		"aria-label": "File name",
-		title: `Each photo's new name, without its extension. {name} keeps the card's name as it is. A RAW and its JPEG get one name. ${p}`
-	}), /* @__PURE__ */ e.createElement(i, {
+		disabled: R,
+		"aria-label": r("File name"),
+		title: r("Each photo's new name, without its extension. {name} keeps the card's name as it is. A RAW and its JPEG get one name. Tokens such as {yyyy}, {mon}, {day}, {model} and {seq} are filled from each photo's metadata.")
+	}), /* @__PURE__ */ e.createElement(a, {
 		value: "",
-		onChange: Y,
-		groups: J,
-		placeholder: "Add a token…",
-		disabled: z,
-		ariaLabel: "Add a token to the file name"
-	}))), /* @__PURE__ */ e.createElement(g, { label: "Start number" }, /* @__PURE__ */ e.createElement(y, {
+		onChange: J,
+		groups: q,
+		placeholder: r("Add a token…"),
+		disabled: R,
+		ariaLabel: r("Add a token to the file name")
+	}))), /* @__PURE__ */ e.createElement(h, { label: r("Start number") }, /* @__PURE__ */ e.createElement(v, {
 		gap: 12,
 		align: "center"
-	}, /* @__PURE__ */ e.createElement(d, {
-		value: S.seqStart,
+	}, /* @__PURE__ */ e.createElement(f, {
+		value: x.seqStart,
 		onChange: (e) => n.setOption("seqStart", Math.max(0, Math.round(e))),
 		min: 0,
-		disabled: z,
-		"aria-label": "Start number",
-		title: "What {seq} and {letter} count from (1 is a)"
+		disabled: R,
+		"aria-label": r("Start number"),
+		title: r("What {seq} and {letter} count from (1 is a)")
 	}), /* @__PURE__ */ e.createElement(m, {
-		checked: S.continueNumbering,
+		checked: x.continueNumbering,
 		onChange: (e) => n.setOption("continueNumbering", e),
-		label: "Continue",
-		ariaLabel: "Continue numbering",
-		disabled: z,
-		title: "After an ingest, the start number moves on past the numbers it used"
-	}))), U && G && /* @__PURE__ */ e.createElement(x, {
+		label: r("Continue"),
+		ariaLabel: r("Continue numbering"),
+		disabled: R,
+		title: r("After an ingest, the start number moves on past the numbers it used")
+	}))), H && W && /* @__PURE__ */ e.createElement(b, {
 		tone: "muted",
-		title: `Where the first photo will go: ${[U.folder, G].filter(Boolean).join("/")}`
-	}, U.folder && /* @__PURE__ */ e.createElement(x, {
-		tone: "muted",
-		truncate: !0
-	}, U.folder, "/"), /* @__PURE__ */ e.createElement(x, {
+		title: r("Where the first photo will go: {path}", { path: [H.folder, W].filter(Boolean).join("/") })
+	}, H.folder && /* @__PURE__ */ e.createElement(b, {
 		tone: "muted",
 		truncate: !0
-	}, G)))), /* @__PURE__ */ e.createElement(_, { title: "Backup" }, /* @__PURE__ */ e.createElement(y, {
+	}, H.folder, "/"), /* @__PURE__ */ e.createElement(b, {
+		tone: "muted",
+		truncate: !0
+	}, W)))), /* @__PURE__ */ e.createElement(g, { title: r("Backup") }, /* @__PURE__ */ e.createElement(v, {
 		gap: 6,
 		wrap: !0
 	}, /* @__PURE__ */ e.createElement("div", { style: {
 		flex: "1 1 80px",
 		minWidth: 0
-	} }, S.backupName ? /* @__PURE__ */ e.createElement(x, {
+	} }, x.backupName ? /* @__PURE__ */ e.createElement(b, {
 		truncate: !0,
-		title: S.backupName
-	}, S.backupName) : /* @__PURE__ */ e.createElement(x, { tone: "muted" }, "None")), /* @__PURE__ */ e.createElement(y, { gap: 6 }, /* @__PURE__ */ e.createElement(r, {
+		title: x.backupName
+	}, x.backupName) : /* @__PURE__ */ e.createElement(b, { tone: "muted" }, r("None"))), /* @__PURE__ */ e.createElement(v, { gap: 6 }, /* @__PURE__ */ e.createElement(i, {
 		variant: "secondary",
 		size: "sm",
-		disabled: z,
+		disabled: R,
 		onClick: () => void n.chooseBackup(),
-		title: "A second folder, on another drive, that gets a copy of every file as it is copied"
-	}, S.backupName ? "Change…" : "Choose…"), S.backupName && /* @__PURE__ */ e.createElement(r, {
+		title: r("A second folder, on another drive, that gets a copy of every file as it is copied")
+	}, x.backupName ? r("Change…") : r("Choose…")), x.backupName && /* @__PURE__ */ e.createElement(i, {
 		variant: "ghost",
 		size: "sm",
-		disabled: z,
+		disabled: R,
 		onClick: () => void n.clearBackup()
-	}, "Remove")))), /* @__PURE__ */ e.createElement(_, { title: "Options" }, /* @__PURE__ */ e.createElement(b, { gap: 6 }, /* @__PURE__ */ e.createElement(m, {
-		checked: S.verify,
+	}, r("Remove"))))), /* @__PURE__ */ e.createElement(g, { title: r("Options") }, /* @__PURE__ */ e.createElement(y, { gap: 6 }, /* @__PURE__ */ e.createElement(m, {
+		checked: x.verify,
 		onChange: (e) => n.setOption("verify", e),
-		label: "Verify copies",
-		disabled: z,
-		title: "Read every copy back and compare it with the card. Slower."
+		label: r("Verify copies"),
+		disabled: R,
+		title: r("Read every copy back and compare it with the card. Slower.")
 	}), /* @__PURE__ */ e.createElement(m, {
-		checked: S.skipIngested,
+		checked: x.skipIngested,
 		onChange: (e) => n.setOption("skipIngested", e),
-		label: "Skip files already copied",
-		disabled: z,
-		title: "Files copied off a card before are left out, so putting a card in again copies only what is new"
+		label: r("Skip files already copied"),
+		disabled: R,
+		title: r("Files copied off a card before are left out, so putting a card in again copies only what is new")
 	}), /* @__PURE__ */ e.createElement(m, {
-		checked: S.offerOnInsert,
+		checked: x.offerOnInsert,
 		onChange: (e) => n.setOption("offerOnInsert", e),
-		label: "Offer new cards",
-		disabled: z,
-		title: "When a card is put in, make it the source and say so"
-	}), /* @__PURE__ */ e.createElement("div", null, /* @__PURE__ */ e.createElement(r, {
+		label: r("Offer new cards"),
+		disabled: R,
+		title: r("When a card is put in, make it the source and say so")
+	}), /* @__PURE__ */ e.createElement("div", null, /* @__PURE__ */ e.createElement(i, {
 		variant: "secondary",
 		size: "sm",
-		disabled: W || n.ingestedCount() === 0,
+		disabled: U || n.ingestedCount() === 0,
 		onClick: () => n.forgetIngested(),
-		title: "Forget which files were copied before, so they can be copied again"
-	}, "Forget copied files")))), /* @__PURE__ */ e.createElement(b, { gap: 6 }, /* @__PURE__ */ e.createElement(r, {
+		title: r("Forget which files were copied before, so they can be copied again")
+	}, r("Forget copied files"))))), /* @__PURE__ */ e.createElement(y, { gap: 6 }, /* @__PURE__ */ e.createElement(i, {
 		variant: "primary",
 		full: !0,
-		disabled: W || B === 0,
+		disabled: U || z === 0,
 		onClick: () => void n.start()
-	}, B > 0 ? `Copy ${l(B, "file")}` : "Copy"), z && /* @__PURE__ */ e.createElement("div", null, /* @__PURE__ */ e.createElement(r, {
+	}, z > 0 ? r("Copy {count} files", { count: z }) : r("Copy")), R && /* @__PURE__ */ e.createElement("div", null, /* @__PURE__ */ e.createElement(i, {
 		variant: "secondary",
 		size: "sm",
-		disabled: A,
+		disabled: k,
 		onClick: () => n.cancel(),
-		title: "Stop after the photo being copied"
-	}, "Stop")), O && /* @__PURE__ */ e.createElement(v, {
-		value: O.bytesTotal > 0 ? O.bytesDone / O.bytesTotal : 0,
-		label: "Copying"
-	}), O && /* @__PURE__ */ e.createElement(x, { tone: "muted" }, O.filesDone.toLocaleString(), " of ", l(O.filesTotal, "file"), ", ", c(O.bytesDone), " of ", c(O.bytesTotal)), j && /* @__PURE__ */ e.createElement(x, null, j), M.length > 0 && /* @__PURE__ */ e.createElement(b, { gap: 6 }, M.slice(0, 20).map((t, n) => /* @__PURE__ */ e.createElement(x, {
+		title: r("Stop after the photo being copied")
+	}, r("Stop"))), D && /* @__PURE__ */ e.createElement(_, {
+		value: D.bytesTotal > 0 ? D.bytesDone / D.bytesTotal : 0,
+		label: r("Copying")
+	}), D && /* @__PURE__ */ e.createElement(b, { tone: "muted" }, r("{done} of {count} files, {bytesDone} of {bytesTotal}", {
+		done: D.filesDone.toLocaleString(),
+		count: D.filesTotal,
+		bytesDone: c(D.bytesDone),
+		bytesTotal: c(D.bytesTotal)
+	})), A && /* @__PURE__ */ e.createElement(b, null, A), j.length > 0 && /* @__PURE__ */ e.createElement(y, { gap: 6 }, j.slice(0, 20).map((t, n) => /* @__PURE__ */ e.createElement(b, {
 		key: `${t.name}-${n}`,
 		tone: "secondary"
-	}, t.name, ": ", t.reason)), M.length > 20 && /* @__PURE__ */ e.createElement(x, { tone: "secondary" }, "and ", (M.length - 20).toLocaleString(), " more")))));
+	}, r("{name}: {reason}", {
+		name: t.name,
+		reason: t.reason
+	}))), j.length > 20 && /* @__PURE__ */ e.createElement(b, { tone: "secondary" }, r("and {count} more", { count: (j.length - 20).toLocaleString() }))))));
 }
 //#endregion
-//#region src/copy.ts
-var _ = (e) => e instanceof Error ? e.message : String(e);
-async function v(e, t) {
+//#region src/text.ts
+var h = {
+	"{count} files to copy, {size}": {
+		one: "{count} file to copy, {size}",
+		other: "{count} files to copy, {size}"
+	},
+	"{count} files couldn't be read": {
+		one: "{count} file couldn't be read",
+		other: "{count} files couldn't be read"
+	},
+	"Copy {count} files": {
+		one: "Copy {count} file",
+		other: "Copy {count} files"
+	},
+	"{done} of {count} files, {bytesDone} of {bytesTotal}": {
+		one: "{done} of {count} file, {bytesDone} of {bytesTotal}",
+		other: "{done} of {count} files, {bytesDone} of {bytesTotal}"
+	},
+	"Copied {count} files.": {
+		one: "Copied {count} file.",
+		other: "Copied {count} files."
+	},
+	"{count} files couldn't be copied.": {
+		one: "{count} file couldn't be copied.",
+		other: "{count} files couldn't be copied."
+	},
+	"{count} files weren't backed up.": {
+		one: "{count} file wasn't backed up.",
+		other: "{count} files weren't backed up."
+	}
+}, g = new Intl.PluralRules("en"), _ = (e, t) => {
+	let n = t?.count, r = Object.hasOwn(h, e) ? h[e] : void 0;
+	return (r && typeof n == "number" ? g.select(n) === "one" ? r.one : r.other : e).replace(/\{(\w+)\}/g, (e, n) => t?.[n] === void 0 ? e : String(t[n]));
+}, v = (e) => e instanceof Error ? e.message : String(e);
+async function y(e, t) {
 	if (!t || e.size !== t.size) return !1;
 	let [n, r] = await Promise.all([e.arrayBuffer(), t.arrayBuffer()]), i = new Uint8Array(n), a = new Uint8Array(r);
 	for (let e = 0; e < i.length; e++) if (i[e] !== a[e]) return !1;
 	return !0;
 }
-async function y(e, t) {
+async function b(e, t) {
 	let n = e;
 	for (let e of t.split("/").filter(Boolean)) n = await n.getDirectoryHandle(e, { create: !0 });
 	return n;
 }
-async function b(e, t, n, r, i, a, o) {
+async function x(e, t, n, r, i, a, o, s) {
 	try {
-		let s = await y(e, t);
-		if (await o(s, n)) return `${n === r ? "A file of that name" : `“${n}”`} is already in the backup folder, so it wasn't backed up.`;
-		let c = await s.getFileHandle(n, { create: !0 }), l = await c.createWritable();
-		return await l.write(i), await l.close(), a && !await v(i, await c.getFile()) ? "The backup copy didn't match the card." : null;
+		let c = await b(e, t);
+		if (await o(c, n)) return n === r ? s("A file of that name is already in the backup folder, so it wasn't backed up.") : s("“{name}” is already in the backup folder, so it wasn't backed up.", { name: n });
+		let l = await c.getFileHandle(n, { create: !0 }), u = await l.createWritable();
+		return await u.write(i), await u.close(), a && !await y(i, await l.getFile()) ? s("The backup copy didn't match the card.") : null;
 	} catch (e) {
-		return `Couldn't back it up: ${_(e)}`;
+		return s("Couldn't back it up: {error}", { error: v(e) });
 	}
 }
-async function x(e, t) {
-	let n = e.filter((e) => e.files.length > 0), r = {
+async function S(e, t) {
+	let n = t.t ?? _, r = e.filter((e) => e.files.length > 0), i = {
 		filesDone: 0,
-		filesTotal: n.reduce((e, t) => e + t.files.length, 0),
+		filesTotal: r.reduce((e, t) => e + t.files.length, 0),
 		bytesDone: 0,
-		bytesTotal: n.reduce((e, t) => e + t.files.reduce((e, t) => e + t.file.meta.size, 0), 0)
-	}, i = {
+		bytesTotal: r.reduce((e, t) => e + t.files.reduce((e, t) => e + t.file.meta.size, 0), 0)
+	}, a = {
 		copied: 0,
 		shotsDone: 0,
 		shotsCopied: 0,
 		failures: [],
 		notBackedUp: [],
 		cancelled: !1
-	}, a = (e, t) => i.failures.push({
+	}, o = (e, t) => a.failures.push({
 		name: e,
 		reason: t
 	});
-	t.onProgress?.({ ...r });
-	for (let e of n) {
+	t.onProgress?.({ ...i });
+	for (let e of r) {
 		if (t.signal?.aborted) {
-			i.cancelled = !0;
+			a.cancelled = !0;
 			break;
 		}
-		let n = [];
-		for (let { file: t, key: r, name: i } of e.files) try {
-			n.push({
-				name: i,
-				key: r,
+		let r = [];
+		for (let { file: t, key: i, name: a } of e.files) try {
+			r.push({
+				name: a,
+				key: i,
 				source: t.name,
 				data: await t.handle.getFile()
 			});
 		} catch (e) {
-			a(t.name, `Couldn't read it from the card: ${_(e)}`);
+			o(t.name, n("Couldn't read it from the card: {error}", { error: v(e) }));
 		}
-		let o = n.length > 0 ? await t.importFiles(n.map(({ name: e, data: t }) => ({
+		let s = r.length > 0 ? await t.importFiles(r.map(({ name: e, data: t }) => ({
 			name: e,
 			data: t
 		})), {
 			folder: e.folder || void 0,
 			unique: !0
-		}) : [], s = [];
-		for (let [r, c] of o.entries()) {
-			let { source: o, key: l, data: u } = n[r];
-			if ("error" in c) {
-				a(o, c.error);
+		}) : [], c = [];
+		for (let [i, l] of s.entries()) {
+			let { source: s, key: u, data: d } = r[i];
+			if ("error" in l) {
+				o(s, l.error);
 				continue;
 			}
-			let d = c.savedAs ?? c.name;
-			if (t.verify && !await v(u, await t.readImported(c.id).catch(() => null))) {
-				a(o, "The copy in the project didn't match the card.");
+			let f = l.savedAs ?? l.name;
+			if (t.verify && !await y(d, await t.readImported(l.id).catch(() => null))) {
+				o(s, n("The copy in the project didn't match the card."));
 				continue;
 			}
-			s.push(l);
-			let f = t.backup ? await b(t.backup, e.folder, d, o, u, t.verify, t.backupHolds) : null;
-			f && i.notBackedUp.push({
-				name: o,
-				reason: f
+			c.push(u);
+			let p = t.backup ? await x(t.backup, e.folder, f, s, d, t.verify, t.backupHolds, n) : null;
+			p && a.notBackedUp.push({
+				name: s,
+				reason: p
 			});
 		}
-		s.length > 0 && (t.remember(s), i.shotsCopied++), i.copied += s.length, i.shotsDone++, r.filesDone += e.files.length, r.bytesDone += e.files.reduce((e, t) => e + t.file.meta.size, 0), t.onProgress?.({ ...r });
+		c.length > 0 && (t.remember(c), a.shotsCopied++), a.copied += c.length, a.shotsDone++, i.filesDone += e.files.length, i.bytesDone += e.files.reduce((e, t) => e + t.file.meta.size, 0), t.onProgress?.({ ...i });
 	}
-	return t.signal?.aborted && (i.cancelled = !0), i;
+	return t.signal?.aborted && (a.cancelled = !0), a;
 }
 //#endregion
 //#region src/ledger.ts
-var S = "ingested", C = 5e4;
-function w(e) {
+var C = "ingested", w = 5e4;
+function T(e) {
 	let t = 3735928559, n = 1103547991;
 	for (let r = 0; r < e.length; r++) {
 		let i = e.charCodeAt(r);
@@ -355,9 +400,9 @@ function w(e) {
 	}
 	return t = Math.imul(t ^ t >>> 16, 2246822507) ^ Math.imul(n ^ n >>> 13, 3266489909), n = Math.imul(n ^ n >>> 16, 2246822507) ^ Math.imul(t ^ t >>> 13, 3266489909), (4294967296 * (2097151 & n) + (t >>> 0)).toString(36);
 }
-function T(e) {
+function E(e) {
 	let { exif: t } = e, n = t.dateTimeOriginal ? `${t.dateTimeOriginal}.${t.subSecTimeOriginal ?? ""}` : `m${e.modified ?? ""}`;
-	return w([
+	return T([
 		e.name.toLowerCase(),
 		e.size,
 		n,
@@ -365,15 +410,15 @@ function T(e) {
 		t.cameraModel ?? ""
 	].join("\0"));
 }
-function E(e) {
-	let t = e.get(S, []), n = new Set(Array.isArray(t) ? t.filter((e) => typeof e == "string") : []), r = () => e.set(S, [...n]);
+function D(e) {
+	let t = e.get(C, []), n = new Set(Array.isArray(t) ? t.filter((e) => typeof e == "string") : []), r = () => e.set(C, [...n]);
 	return {
 		has: (e) => n.has(e),
 		add(e) {
 			let t = !1;
 			for (let r of e) n.has(r) || (n.add(r), t = !0);
 			if (!t) return;
-			let i = n.size - C;
+			let i = n.size - w;
 			if (i > 0) {
 				let e = 0;
 				for (let t of n) {
@@ -391,7 +436,7 @@ function E(e) {
 }
 //#endregion
 //#region src/plan.ts
-function D(e) {
+function O(e) {
 	let t = e.lastIndexOf(".");
 	return t > 0 ? {
 		base: e.slice(0, t),
@@ -401,22 +446,22 @@ function D(e) {
 		ext: ""
 	};
 }
-var O = (e, t) => e < t ? -1 : +(e > t);
-async function k(e) {
+var k = (e, t) => e < t ? -1 : +(e > t);
+async function A(e) {
 	for await (let t of e.values()) if (t.kind === "directory" && t.name.toUpperCase() === "DCIM") return t;
 	return null;
 }
-async function A(e, t) {
-	let n = t.dcim ? await k(e) : null, r = [], i = async (e, n) => {
+async function j(e, t) {
+	let n = t.dcim ? await A(e) : null, r = [], i = async (e, n) => {
 		for await (let a of e.values()) a.name.startsWith(".") || (a.kind === "directory" ? await i(a, n ? `${n}/${a.name}` : a.name) : t.isSupported(a.name) && r.push({
 			handle: a,
 			dir: n,
 			name: a.name
 		}));
 	};
-	return await i(n ?? e, n ? n.name : ""), r.sort((e, t) => O(e.dir, t.dir) || O(e.name, t.name));
+	return await i(n ?? e, n ? n.name : ""), r.sort((e, t) => k(e.dir, t.dir) || k(e.name, t.name));
 }
-async function j(e, t, n, r) {
+async function M(e, t, n, r) {
 	let i = [], a = [];
 	for (let [o, s] of e.entries()) {
 		if (r?.aborted) return {
@@ -436,38 +481,38 @@ async function j(e, t, n, r) {
 		cancelled: r?.aborted ?? !1
 	};
 }
-function M(e, t) {
+function N(e, t) {
 	if (t === void 0) return [Infinity, 0];
 	let n = (e.subSecTimeOriginal ?? "").replace(/\D/g, "");
 	return [Math.floor(t / 1e3), n ? Number(`0.${n}`) : 0];
 }
-function N(e) {
+function P(e) {
 	return [...e].sort((e, t) => Number(!e.meta.exif.dateTimeOriginal) - Number(!t.meta.exif.dateTimeOriginal) || t.meta.size - e.meta.size)[0];
 }
-function P(e) {
+function F(e) {
 	let t = /* @__PURE__ */ new Map();
 	for (let n of e) {
-		let e = `${n.dir}\0${D(n.name).base.toLowerCase()}`, r = t.get(e);
+		let e = `${n.dir}\0${O(n.name).base.toLowerCase()}`, r = t.get(e);
 		r ? r.push(n) : t.set(e, [n]);
 	}
 	return [...t.values()].map((e) => {
-		let t = [...e].sort((e, t) => O(e.name, t.name)), n = N(t);
+		let t = [...e].sort((e, t) => k(e.name, t.name)), n = P(t);
 		return {
 			dir: n.dir,
-			base: D(n.name).base,
+			base: O(n.name).base,
 			files: t,
 			lead: n
 		};
 	}).sort((e, t) => {
-		let [n, r] = M(e.lead.meta.exif, e.lead.meta.dateCreated), [i, a] = M(t.lead.meta.exif, t.lead.meta.dateCreated);
-		return n - i || r - a || O(e.dir, t.dir) || O(e.base, t.base);
+		let [n, r] = N(e.lead.meta.exif, e.lead.meta.dateCreated), [i, a] = N(t.lead.meta.exif, t.lead.meta.dateCreated);
+		return n - i || r - a || k(e.dir, t.dir) || k(e.base, t.base);
 	});
 }
-var F = /\{name(?::[^}]*)?\}/gi, I = "";
-function L(e, t, n, r, i) {
-	return e.render(t.replace(F, I), n, r).split(I).join(i);
+var I = /\{name(?::[^}]*)?\}/gi, L = "";
+function R(e, t, n, r, i) {
+	return e.render(t.replace(I, L), n, r).split(L).join(i);
 }
-function R(e) {
+function z(e) {
 	let { lead: t } = e;
 	return {
 		filename: t.name,
@@ -476,46 +521,46 @@ function R(e) {
 		folderName: e.dir.split("/").pop() ?? ""
 	};
 }
-function z(e, t, n, r) {
+function B(e, t, n, r) {
 	let i = Math.max(0, t.seqStart - 1), a = i;
 	return e.map((e) => {
 		let o = e.files.map((e) => ({
 			file: e,
-			key: T({
+			key: E({
 				name: e.name,
 				size: e.meta.size,
 				exif: e.meta.exif,
 				modified: e.meta.dateCreated
 			})
-		})).filter(({ key: e }) => !r(e)), s = R(e), c = {
+		})).filter(({ key: e }) => !r(e)), s = z(e), c = {
 			index: a,
 			seqStart: t.seqStart - i
-		}, l = L(n, t.nameTemplate, s, c, e.base) || e.base, u = n.renderFolder(t.folderTemplate, s, c), d = [t.baseFolder ?? "", u].filter(Boolean).join("/");
+		}, l = R(n, t.nameTemplate, s, c, e.base) || e.base, u = n.renderFolder(t.folderTemplate, s, c), d = [t.baseFolder ?? "", u].filter(Boolean).join("/");
 		return o.length > 0 && a++, {
 			shot: e,
 			folder: d,
 			files: o.map(({ file: e, key: t }) => ({
 				file: e,
 				key: t,
-				name: `${l}${D(e.name).ext}`
+				name: `${l}${O(e.name).ext}`
 			})),
 			skipped: e.files.length - o.length
 		};
 	});
 }
-function B(e) {
+function V(e) {
 	return /\{(?:seq|letter)(?::[^}]*)?\}/i.test(e);
 }
-var V = 9999;
-function H(e, t) {
+var H = 9999;
+function U(e, t) {
 	if (t === 1) return e;
-	let { base: n, ext: r } = D(e);
+	let { base: n, ext: r } = O(e);
 	return `${n}-${t}${r}`;
 }
-async function U(e, t) {
-	for (let n = 1; n <= V; n++) {
-		let r = e.map((e) => H(e, n)), i = !0;
-		for (let e of r) if (await t(e) || await t(`${D(e).base}.xmp`)) {
+async function W(e, t) {
+	for (let n = 1; n <= H; n++) {
+		let r = e.map((e) => U(e, n)), i = !0;
+		for (let e of r) if (await t(e) || await t(`${O(e).base}.xmp`)) {
 			i = !1;
 			break;
 		}
@@ -525,7 +570,7 @@ async function U(e, t) {
 }
 //#endregion
 //#region src/session.ts
-var W = "card-ingest", G = {
+var G = "card-ingest", K = {
 	folderTemplate: "{yyyy}/{yyyy}-{mon}-{day}",
 	nameTemplate: "{name}",
 	seqStart: 1,
@@ -535,20 +580,20 @@ var W = "card-ingest", G = {
 	offerOnInsert: !0,
 	backupToken: null,
 	backupName: null
-}, K = "options", q = "sessions.folders", J = (e, t, n = `${t}s`) => `${e.toLocaleString()} ${e === 1 ? t : n}`;
+}, q = "options", J = "sessions.folders";
 function Y(e) {
-	let t = e.settings.get(K, {});
+	let t = e.settings.get(q, {});
 	return {
-		...G,
+		...K,
 		...typeof t == "object" && t ? t : {}
 	};
 }
-function X(e, t, n, r) {
-	let i = [e === 0 ? "Nothing was copied." : `Copied ${J(e, "file")}.`];
-	return t > 0 && i.push(`${J(t, "file")} couldn't be copied.`), n > 0 && i.push(`${J(n, "file")} ${n === 1 ? "wasn't" : "weren't"} backed up.`), r && i.push("Stopped before the rest."), i.join(" ");
+function X(e, t, n, r, i) {
+	let a = [t === 0 ? e("Nothing was copied.") : e("Copied {count} files.", { count: t })];
+	return n > 0 && a.push(e("{count} files couldn't be copied.", { count: n })), r > 0 && a.push(e("{count} files weren't backed up.", { count: r })), i && a.push(e("Stopped before the rest.")), a.join(" ");
 }
 function Z(e) {
-	let t = E(e.settings), n = e.stores.create()(() => ({
+	let t = (t, n) => e.i18n.t(t, n), n = D(e.settings), r = e.stores.create()(() => ({
 		options: Y(e),
 		cards: [],
 		source: null,
@@ -562,81 +607,84 @@ function Z(e) {
 		status: "",
 		failures: [],
 		ledgerVersion: 0,
-		captureFolder: e.variables.get(q)?.value?.capture ?? null
-	})), r = null, i = null, a = null, o = null, s = null, c = (t) => (s?.close(), s = e.ui.notify(t), s), l = (t) => {
-		n.setState({ options: t }), e.settings.set(K, t);
+		captureFolder: e.variables.get(J)?.value?.capture ?? null
+	})), i = null, a = null, o = null, s = null, c = null, l = (t) => (c?.close(), c = e.ui.notify(t), c), u = (t) => {
+		r.setState({ options: t }), e.settings.set(q, t);
 	};
-	async function u(t, i = !1) {
-		r?.abort();
-		let a = new AbortController();
-		r = a, n.setState({
-			source: t,
+	async function d(n, a = !1) {
+		i?.abort();
+		let o = new AbortController();
+		i = o, r.setState({
+			source: n,
 			phase: "reading",
 			read: null,
 			shots: null,
 			unreadable: 0,
-			...i ? {} : {
+			...a ? {} : {
 				status: "",
 				failures: []
 			}
 		});
 		try {
-			let r = await A(t.folder, {
+			let t = await j(n.folder, {
 				isSupported: e.library.isSupportedName,
 				dcim: !0
 			});
-			if (a.signal.aborted) return;
-			n.setState({ read: {
+			if (o.signal.aborted) return;
+			r.setState({ read: {
 				done: 0,
-				total: r.length
+				total: t.length
 			} });
-			let i = await j(r, (t) => e.library.readMetadata(t), (e) => n.setState({ read: {
+			let i = await M(t, (t) => e.library.readMetadata(t), (e) => r.setState({ read: {
 				done: e,
-				total: r.length
-			} }), a.signal);
-			if (a.signal.aborted) return;
-			n.setState({
-				shots: P(i.read),
+				total: t.length
+			} }), o.signal);
+			if (o.signal.aborted) return;
+			r.setState({
+				shots: F(i.read),
 				unreadable: i.unreadable.length,
 				phase: "idle",
 				read: null
 			});
 		} catch (e) {
-			if (a.signal.aborted) return;
-			let r = e instanceof Error ? e.message : String(e);
-			n.setState({
+			if (o.signal.aborted) return;
+			let i = e instanceof Error ? e.message : String(e);
+			r.setState({
 				phase: "idle",
 				read: null,
 				shots: null,
-				status: `${t.name} couldn't be read: ${r}`
+				status: t("{name} couldn't be read: {reason}", {
+					name: n.name,
+					reason: i
+				})
 			});
 		} finally {
-			r === a && (r = null);
+			i === o && (i = null);
 		}
 	}
-	function d(e, t = !1) {
-		if (n.getState().phase === "copying") return;
-		let r = n.getState().cards.find((t) => t.id === e);
-		r && u({
+	function f(e, t = !1) {
+		if (r.getState().phase === "copying") return;
+		let n = r.getState().cards.find((t) => t.id === e);
+		n && d({
 			kind: "card",
-			id: r.id,
-			name: r.name,
-			folder: r.folder
+			id: n.id,
+			name: n.name,
+			folder: n.folder
 		}, t);
 	}
-	let f = (e) => `Card ${e.name} is in. Its photos are ready to copy in the Card Ingest panel.`;
-	function p() {
-		let t = o;
-		o = null;
-		let { cards: r, options: i } = n.getState(), a = r.find((e) => e.id === t);
-		a && i.offerOnInsert && (d(a.id, !0), e.ui.notify({
-			message: f(a),
+	let p = (e) => t("Card {name} is in. Its photos are ready to copy in the Card Ingest panel.", { name: e.name });
+	function m() {
+		let t = s;
+		s = null;
+		let { cards: n, options: i } = r.getState(), a = n.find((e) => e.id === t);
+		a && i.offerOnInsert && (f(a.id, !0), e.ui.notify({
+			message: p(a),
 			tone: "info"
 		}));
 	}
-	function m() {
-		let { source: e, cards: t, phase: i } = n.getState();
-		i === "copying" || e?.kind !== "card" || t.some((t) => t.id === e.id) || (r?.abort(), n.setState({
+	function h() {
+		let { source: e, cards: t, phase: n } = r.getState();
+		n === "copying" || e?.kind !== "card" || t.some((t) => t.id === e.id) || (i?.abort(), r.setState({
 			source: null,
 			shots: null,
 			phase: "idle",
@@ -644,33 +692,33 @@ function Z(e) {
 			unreadable: 0
 		}));
 	}
-	function h(e) {
-		n.setState({ cards: e });
-		let { source: t, phase: r, options: i } = n.getState();
-		if (a === null) {
-			a = new Set(e.map((e) => e.id)), !t && e.length > 0 && d(e[0].id);
+	function g(e) {
+		r.setState({ cards: e });
+		let { source: t, phase: n, options: i } = r.getState();
+		if (o === null) {
+			o = new Set(e.map((e) => e.id)), !t && e.length > 0 && f(e[0].id);
 			return;
 		}
-		let s = e.filter((e) => !a.has(e.id));
-		a = new Set(e.map((e) => e.id)), m(), o !== null && !e.some((e) => e.id === o) && (o = null);
-		let l = s[s.length - 1];
-		l && i.offerOnInsert && (r === "copying" ? o = l.id : (d(l.id), c({
-			message: f(l),
+		let a = e.filter((e) => !o.has(e.id));
+		o = new Set(e.map((e) => e.id)), h(), s !== null && !e.some((e) => e.id === s) && (s = null);
+		let c = a[a.length - 1];
+		c && i.offerOnInsert && (n === "copying" ? s = c.id : (f(c.id), l({
+			message: p(c),
 			tone: "info"
 		})));
 	}
-	let g = e.library.onMemoryCards(h), _ = e.variables.subscribe(q, (e) => n.setState({ captureFolder: e.value?.capture ?? null }));
-	function v(r = n.getState()) {
-		if (!r.shots) return [];
-		let { folderTemplate: i, nameTemplate: a, seqStart: o, skipIngested: s } = r.options;
-		return z(r.shots, {
+	let _ = e.library.onMemoryCards(g), v = e.variables.subscribe(J, (e) => r.setState({ captureFolder: e.value?.capture ?? null }));
+	function y(t = r.getState()) {
+		if (!t.shots) return [];
+		let { folderTemplate: i, nameTemplate: a, seqStart: o, skipIngested: s } = t.options;
+		return B(t.shots, {
 			folderTemplate: i,
 			nameTemplate: a,
 			seqStart: o,
-			baseFolder: r.captureFolder ?? ""
-		}, e.naming, s ? (e) => t.has(e) : () => !1);
+			baseFolder: t.captureFolder ?? ""
+		}, e.naming, s ? (e) => n.has(e) : () => !1);
 	}
-	async function y(t) {
+	async function b(t) {
 		let n = t.files.map((e) => e.name), r = e.stores.useProjectStore.getState().root;
 		if (!r || n.length === 0) return n;
 		let i = r;
@@ -680,155 +728,154 @@ function Z(e) {
 			if (e instanceof DOMException && e.name === "NotFoundError") return n;
 			throw e;
 		}
-		return U(n, (t) => e.project.holds(i, t, { caseInsensitive: !0 }));
+		return W(n, (t) => e.project.holds(i, t, { caseInsensitive: !0 }));
 	}
-	async function b() {
-		let { backupToken: t, backupName: r } = n.getState().options;
-		if (!t) return null;
-		let i = await e.project.openKeptDirectory(t);
-		if ("folder" in i) return i.folder;
-		let a = r ?? "The backup folder";
-		return i.problem === "unwritable" ? `${a} can't be written to.` : `${a} can't be found. Is its drive connected?`;
+	async function x() {
+		let { backupToken: n, backupName: i } = r.getState().options;
+		if (!n) return null;
+		let a = await e.project.openKeptDirectory(n);
+		return "folder" in a ? a.folder : a.problem === "unwritable" ? i ? t("{name} can't be written to.", { name: i }) : t("The backup folder can't be written to.") : i ? t("{name} can't be found. Is its drive connected?", { name: i }) : t("The backup folder can't be found. Is its drive connected?");
 	}
-	async function S(t) {
+	async function C(t) {
 		let n = e.stores.useCatalogStore.getState().photos.find((e) => e.id === t);
 		return n?.fileHandle ? n.fileHandle.getFile() : null;
 	}
-	function C(e) {
-		s?.close(), s = null, n.setState({
+	function w(e) {
+		c?.close(), c = null, r.setState({
 			status: e,
 			failures: []
 		});
 	}
-	async function w() {
-		let r = n.getState();
-		if (r.phase !== "idle" || !r.source) return;
-		if (!e.stores.useProjectStore.getState().root) return C("Open a project folder to copy the photos into.");
-		let a = v(r).filter((e) => e.files.length > 0);
-		if (a.length === 0) return C("Everything on this card has been copied already.");
-		let o;
+	async function T() {
+		let i = r.getState();
+		if (i.phase !== "idle" || !i.source) return;
+		if (!e.stores.useProjectStore.getState().root) return w(t("Open a project folder to copy the photos into."));
+		let o = y(i).filter((e) => e.files.length > 0);
+		if (o.length === 0) return w(t("Everything on this card has been copied already."));
+		let s;
 		try {
-			let e = await b();
-			if (typeof e == "string") return C(e);
-			o = e;
+			let e = await x();
+			if (typeof e == "string") return w(e);
+			s = e;
 		} catch {
-			return C("The backup folder can't be opened just now. Try again in a moment.");
+			return w(t("The backup folder can't be opened just now. Try again in a moment."));
 		}
-		let s = new AbortController();
-		i = s, n.setState({
+		let c = new AbortController();
+		a = c, r.setState({
 			phase: "copying",
 			copy: null,
-			running: a,
+			running: o,
 			stopping: !1,
 			status: "",
 			failures: []
 		});
-		let u = c({
-			message: `Copying from ${r.source.name}…`,
+		let d = l({
+			message: t("Copying from {name}…", { name: i.source.name }),
 			progress: 0
 		});
 		try {
-			let i = await x(a, {
+			let a = await S(o, {
 				importFiles: e.library.importFiles,
-				readImported: S,
-				backup: o,
+				readImported: C,
+				backup: s,
 				backupHolds: (t, n) => e.project.holds(t, n, { caseInsensitive: !0 }),
-				verify: r.options.verify,
+				verify: i.options.verify,
 				remember: (e) => {
-					t.add(e), n.setState((e) => ({ ledgerVersion: e.ledgerVersion + 1 }));
+					n.add(e), r.setState((e) => ({ ledgerVersion: e.ledgerVersion + 1 }));
 				},
 				onProgress: (e) => {
-					n.setState({ copy: e }), u?.update({ progress: e.bytesTotal > 0 ? e.bytesDone / e.bytesTotal : 1 });
+					r.setState({ copy: e }), d?.update({ progress: e.bytesTotal > 0 ? e.bytesDone / e.bytesTotal : 1 });
 				},
-				signal: s.signal
-			}), d = n.getState().options, f = B(r.options.folderTemplate) || B(r.options.nameTemplate);
-			d.continueNumbering && f && i.shotsDone > 0 && l({
-				...d,
-				seqStart: d.seqStart + i.shotsDone
+				signal: c.signal,
+				t
+			}), f = r.getState().options, p = V(i.options.folderTemplate) || V(i.options.nameTemplate);
+			f.continueNumbering && p && a.shotsDone > 0 && u({
+				...f,
+				seqStart: f.seqStart + a.shotsDone
 			});
-			let p = X(i.copied, i.failures.length, i.notBackedUp.length, i.cancelled), m = [...i.failures, ...i.notBackedUp];
-			n.setState({
-				status: p,
-				failures: m
-			}), u = null, c({
-				message: p,
-				tone: m.length > 0 ? "warning" : "success"
+			let m = X(t, a.copied, a.failures.length, a.notBackedUp.length, a.cancelled), h = [...a.failures, ...a.notBackedUp];
+			r.setState({
+				status: m,
+				failures: h
+			}), d = null, l({
+				message: m,
+				tone: h.length > 0 ? "warning" : "success"
 			});
 		} finally {
-			u?.close(), i = null, n.setState({
+			d?.close(), a = null, r.setState({
 				phase: "idle",
 				copy: null,
 				running: null,
 				stopping: !1
-			}), m(), p();
+			}), h(), m();
 		}
 	}
 	return {
-		store: n,
-		plan: v,
-		landingNames: y,
-		chooseCard: d,
+		store: r,
+		plan: y,
+		landingNames: b,
+		chooseCard: f,
 		async chooseFolder() {
-			if (n.getState().phase === "copying") return;
-			let t = await e.project.pickDirectory(`${W}.source`);
-			t && await u({
+			if (r.getState().phase === "copying") return;
+			let t = await e.project.pickDirectory(`${G}.source`);
+			t && await d({
 				kind: "folder",
 				name: t.name,
 				folder: t
 			});
 		},
 		rescan() {
-			let { source: e, phase: t } = n.getState();
-			e && t !== "copying" && u(e);
+			let { source: e, phase: t } = r.getState();
+			e && t !== "copying" && d(e);
 		},
-		start: w,
+		start: T,
 		cancel() {
-			i && (i.abort(), n.setState({ stopping: !0 })), r && (r.abort(), n.setState({
+			a && (a.abort(), r.setState({ stopping: !0 })), i && (i.abort(), r.setState({
 				phase: "idle",
 				read: null
 			}));
 		},
 		setOption(e, t) {
-			l({
-				...n.getState().options,
+			u({
+				...r.getState().options,
 				[e]: t
 			});
 		},
 		async chooseBackup() {
-			let { backupToken: t } = n.getState().options, r = await e.project.pickKeptDirectory(`${W}.backup`, t);
-			r && (l({
-				...n.getState().options,
-				backupToken: r.token,
-				backupName: r.folder.name
-			}), t && t !== r.token && await e.project.forgetKeptDirectory(t));
+			let { backupToken: t } = r.getState().options, n = await e.project.pickKeptDirectory(`${G}.backup`, t);
+			n && (u({
+				...r.getState().options,
+				backupToken: n.token,
+				backupName: n.folder.name
+			}), t && t !== n.token && await e.project.forgetKeptDirectory(t));
 		},
 		async clearBackup() {
-			let { backupToken: t } = n.getState().options;
-			l({
-				...n.getState().options,
+			let { backupToken: t } = r.getState().options;
+			u({
+				...r.getState().options,
 				backupToken: null,
 				backupName: null
 			}), t && await e.project.forgetKeptDirectory(t);
 		},
 		forgetIngested() {
-			t.clear(), n.setState((e) => ({ ledgerVersion: e.ledgerVersion + 1 }));
+			n.clear(), r.setState((e) => ({ ledgerVersion: e.ledgerVersion + 1 }));
 		},
-		ingestedCount: () => t.size(),
+		ingestedCount: () => n.size(),
 		dispose() {
-			g(), _(), o = null, r?.abort(), i?.abort();
+			_(), v(), s = null, i?.abort(), a?.abort();
 		}
 	};
 }
 //#endregion
 //#region src/index.tsx
-var Q = `${W}.panel`, $ = null;
+var Q = `${G}.panel`, $ = null;
 function ee(t) {
 	n(t);
 	let r = Z(t);
 	$ = r, t.registerPanel({
 		id: Q,
 		title: "Card Ingest",
-		component: () => /* @__PURE__ */ e.createElement(g, { session: r }),
+		component: () => /* @__PURE__ */ e.createElement(m, { session: r }),
 		defaultDock: {
 			module: "library",
 			direction: "left",

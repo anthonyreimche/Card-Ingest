@@ -29,6 +29,7 @@ import type {
   ToggleProps,
 } from "../../src/safelight";
 import { EXTENSION_ID } from "../../src/session";
+import english from "../../locales/en.json";
 import { fakeDir, type FakeDir } from "./fake-fs";
 
 export interface Notice {
@@ -64,13 +65,44 @@ export interface Rig {
   /** Hold every importFiles call after the first `after` until the returned
    *  function is called. */
   pauseImports(after: number): () => void;
+  /** Every key the extension asked api.i18n for, in any language. */
+  asked: Set<string>;
+}
+
+/** A locale file's entry: text, or text per plural category. */
+export type Message = string | ({ other: string } & Partial<Record<Intl.LDMLPluralRule, string>>);
+
+/** Picks the plural form and fills `{name}` placeholders the way core does. */
+function format(message: Message, values: Readonly<Record<string, string | number>> | undefined, language: string): string {
+  const count = values?.count;
+  const text =
+    typeof message === "string"
+      ? message
+      : typeof count === "number"
+        ? (message[new Intl.PluralRules(language).select(count)] ?? message.other)
+        : message.other;
+  return text.replace(/\{(\w+)\}/g, (token, name: string) => (values?.[name] === undefined ? token : String(values[name])));
 }
 
 /** Each file's metadata: dated by `exif` when its name says (a.NEF → the
  *  `dates` entry for "a"), else undated. */
 export type Dates = Record<string, string>;
 
-export function fakeApi(options: { dates?: Dates; project?: Record<string, Uint8Array | number> } = {}): Rig {
+export function fakeApi(
+  options: {
+    dates?: Dates;
+    project?: Record<string, Uint8Array | number>;
+    language?: string;
+    messages?: Readonly<Record<string, Message>>;
+  } = {},
+): Rig {
+  const language = options.language ?? "en";
+  const messages: Readonly<Record<string, Message>> = options.messages ?? english;
+  const asked = new Set<string>();
+  const t = (key: string, values?: Readonly<Record<string, string | number>>): string => {
+    asked.add(key);
+    return format(Object.hasOwn(messages, key) ? messages[key] : key, values, language);
+  };
   const panels: PanelContribution[] = [];
   const preferences: SettingsContribution[] = [];
   let gate: { after: number; open: Promise<void> } | null = null;
@@ -181,6 +213,13 @@ export function fakeApi(options: { dates?: Dates; project?: Record<string, Uint8
     react: React,
     registerPanel: (c: PanelContribution) => void panels.push(c),
     registerSettings: (c: SettingsContribution) => void preferences.push(c),
+    i18n: {
+      t,
+      useT: () => t,
+      language: () => language,
+      useLanguage: () => language,
+      onChange: () => () => {},
+    },
     settings: {
       get: <T>(key: string, fallback: T): T => (key in settings ? (structuredClone(settings[key]) as T) : fallback),
       set: (key: string, value: unknown) => void (settings[key] = structuredClone(value)),
@@ -261,6 +300,7 @@ export function fakeApi(options: { dates?: Dates; project?: Record<string, Uint8
     panels,
     preferences,
     settings,
+    asked,
     notices,
     project,
     get projectDir() {
