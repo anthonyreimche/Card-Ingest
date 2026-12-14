@@ -50,7 +50,7 @@
   "Options": "Optionen",
   "Verify copies": "Kopien prüfen",
   "Read every copy back and compare it with the card. Slower.": "Jede Kopie zurücklesen und mit der Karte vergleichen. Langsamer.",
-  "Skip files already copied": "Bereits kopierte Dateien überspringen",
+  "Skip files already copied": "Kopierte Dateien überspringen",
   "Files copied off a card before are left out, so putting a card in again copies only what is new": "Bereits von einer Karte kopierte Dateien werden ausgelassen, sodass beim erneuten Einsetzen nur Neues kopiert wird",
   "Offer new cards": "Neue Karten anbieten",
   "When a card is put in, make it the source and say so": "Beim Einsetzen einer Karte diese als Quelle wählen und darauf hinweisen",
