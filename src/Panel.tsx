@@ -6,6 +6,7 @@
 import { api, React } from "./rt";
 import type { PlannedShot } from "./plan";
 import type { Session } from "./session";
+import { WatchSection } from "./WatchSection";
 import { tokenSeparator } from "./settings";
 
 const FOLDER_VALUE = "folder";
@@ -316,6 +317,8 @@ export function IngestPanel({ session }: { session: Session }) {
             </Stack>
           )}
         </Stack>
+
+        <WatchSection session={session} />
       </Stack>
     </div>
   );

@@ -24,12 +24,22 @@ export interface CopyFailure {
   reason: string;
 }
 
+/** A file now in the project. */
+export interface LandedFile {
+  key: string;
+  /** Its photo's id in the catalogue. */
+  id: string;
+  /** Its name in the project. */
+  savedAs: string;
+}
+
 export interface CopyReport {
   /** Files now in the project that match the card. */
   copied: number;
   /** Shots tried, whether or not their files landed: the {seq} numbers used. */
   shotsDone: number;
   shotsCopied: number;
+  landed: LandedFile[];
   /** Files that didn't reach the project, or did but differ from the card. */
   failures: CopyFailure[];
   /** Files copied into the project but not into the backup folder. */
@@ -56,7 +66,7 @@ export interface CopyDeps {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-async function sameBytes(a: Blob, b: Blob | null): Promise<boolean> {
+export async function sameBytes(a: Blob, b: Blob | null): Promise<boolean> {
   if (!b || a.size !== b.size) return false;
   const [x, y] = await Promise.all([a.arrayBuffer(), b.arrayBuffer()]);
   const left = new Uint8Array(x);
@@ -96,7 +106,7 @@ async function backUp(
     const writable = await handle.createWritable();
     await writable.write(data);
     await writable.close();
-    if (verify && !(await sameBytes(data, await handle.getFile()))) return t("The backup copy didn't match the card.");
+    if (verify && !(await sameBytes(data, await handle.getFile()))) return t("The backup copy didn't match the original.");
     return null;
   } catch (error) {
     return t("Couldn't back it up: {error}", { error: message(error) });
@@ -114,7 +124,7 @@ export async function copyShots(plan: readonly PlannedShot[], deps: CopyDeps): P
     bytesDone: 0,
     bytesTotal: shots.reduce((n, p) => n + p.files.reduce((m, f) => m + f.file.meta.size, 0), 0),
   };
-  const report: CopyReport = { copied: 0, shotsDone: 0, shotsCopied: 0, failures: [], notBackedUp: [], cancelled: false };
+  const report: CopyReport = { copied: 0, shotsDone: 0, shotsCopied: 0, landed: [], failures: [], notBackedUp: [], cancelled: false };
   const fail = (name: string, reason: string) => report.failures.push({ name, reason });
   deps.onProgress?.({ ...progress });
 
@@ -124,18 +134,18 @@ export async function copyShots(plan: readonly PlannedShot[], deps: CopyDeps): P
       break;
     }
     const read: { name: string; key: string; source: string; data: Blob }[] = [];
-    for (const { file, key, name } of planned.files) {
+    for (const { file, key, name, data } of planned.files) {
       try {
-        read.push({ name, key, source: file.name, data: await file.handle.getFile() });
+        read.push({ name, key, source: file.name, data: data ?? (await file.handle.getFile()) });
       } catch (error) {
-        fail(file.name, t("Couldn't read it from the card: {error}", { error: message(error) }));
+        fail(file.name, t("Couldn't read the original: {error}", { error: message(error) }));
       }
     }
 
     const results = read.length > 0
-      ? await deps.importFiles(read.map(({ name, data }) => ({ name, data })), { folder: planned.folder || undefined, unique: true })
+      ? await deps.importFiles(read.map(({ name, data }) => ({ name, data })), { folder: planned.folder || undefined, unique: !planned.joins })
       : [];
-    const landed: string[] = [];
+    const landed: LandedFile[] = [];
     for (const [i, result] of results.entries()) {
       const { source, key, data } = read[i];
       if ("error" in result) {
@@ -144,15 +154,16 @@ export async function copyShots(plan: readonly PlannedShot[], deps: CopyDeps): P
       }
       const savedAs = result.savedAs ?? result.name;
       if (deps.verify && !(await sameBytes(data, await deps.readImported(result.id).catch(() => null)))) {
-        fail(source, t("The copy in the project didn't match the card."));
+        fail(source, t("The copy in the project didn't match the original."));
         continue;
       }
-      landed.push(key);
+      landed.push({ key, id: result.id, savedAs });
       const backupError = deps.backup ? await backUp(deps.backup, planned.folder, savedAs, source, data, deps.verify, deps.backupHolds, t) : null;
       if (backupError) report.notBackedUp.push({ name: source, reason: backupError });
     }
     if (landed.length > 0) {
-      deps.remember(landed);
+      deps.remember(landed.map((file) => file.key));
+      report.landed.push(...landed);
       report.shotsCopied++;
     }
     report.copied += landed.length;

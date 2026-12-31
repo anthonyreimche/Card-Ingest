@@ -8,6 +8,7 @@ import { NAME_TOKENS, expandName, renderFolder, renderName, unknownTokens } from
 import type {
   ButtonProps,
   CatalogPhoto,
+  DevelopParams,
   FieldProps,
   FileMetadata,
   IngestFile,
@@ -30,7 +31,7 @@ import type {
 } from "../../src/safelight";
 import { EXTENSION_ID } from "../../src/session";
 import english from "../../locales/en.json";
-import { fakeDir, type FakeDir } from "./fake-fs";
+import { FILE_INFO, fakeDir, type FakeDir } from "./fake-fs";
 
 export interface Notice {
   message: string;
@@ -60,6 +61,18 @@ export interface Rig {
   /** Each question put to api.project.holds. */
   holdsCalls: { name: string; options: { caseInsensitive?: boolean } | undefined }[];
   setProjectOpen(open: boolean): void;
+  /** Open the project folder `dir` in place of the one open now. */
+  openProject(dir: FakeDir): void;
+  /** Unplug the open project's folder, or put it back. */
+  setFolderAway(away: boolean): void;
+  /** Each photo's stored edit, by id. */
+  edits: Map<string, { params: Partial<DevelopParams>; paramBag: Record<string, unknown>; at: number; label?: string }>;
+  presets: { id: string; name: string; group?: string; params: Partial<DevelopParams>; paramBag?: Record<string, unknown> }[];
+  /** The ids shown, in turn. */
+  selected: string[];
+  /** Refuse every import of this name with an error. */
+  refuse: Set<string>;
+  variables: Map<string, unknown>;
   /** Open or close a session: what Sessions publishes as sessions.folders. */
   setSession(folders: { capture: string; selects: string; output: string; trash: string } | null): void;
   /** Hold every importFiles call after the first `after` until the returned
@@ -120,10 +133,27 @@ export function fakeApi(
   const sessionListeners = new Set<(s: { value: unknown }) => void>();
   let session: unknown;
 
-  const catalog = create<{ photos: CatalogPhoto[] }>()(() => ({ photos: [] }));
-  const projectStore = create<{ root: FileSystemDirectoryHandle | null }>()(() => ({
-    root: projectDir.handle,
+  const selected: string[] = [];
+  const catalog = create<{ photos: CatalogPhoto[]; activePhotoId: string | null; select(id: string): void }>()((set) => ({
+    photos: [],
+    activePhotoId: null,
+    select(id) {
+      selected.push(id);
+      set({ activePhotoId: id });
+    },
   }));
+  const projectStore = create<{ root: FileSystemDirectoryHandle | null; folderAway: boolean }>()(() => ({
+    root: projectDir.handle,
+    folderAway: false,
+  }));
+  const edits: Rig["edits"] = new Map();
+  const presets: Rig["presets"] = [];
+  const presetsStore = create<{ presets: Rig["presets"] }>()(() => ({ presets }));
+  const refuse = new Set<string>();
+  const settingsListeners = new Set<(key: string, value: unknown) => void>();
+  const variables = new Map<string, unknown>();
+  const variableListeners = new Map<string, Set<(s: { value: unknown }) => void>>();
+  const tell = (name: string) => variableListeners.get(name)?.forEach((listener) => listener({ value: variables.get(name) }));
 
   const readMetadata = async (handle: FileSystemFileHandle | Blob): Promise<FileMetadata | null> => {
     if (handle instanceof Blob) return null;
@@ -147,25 +177,36 @@ export function fakeApi(
     await writable.close();
   };
 
+  /** Paths of folders that aren't at the top of the D: drive. */
+  const paths = new Map<FileSystemDirectoryHandle, string>();
   let ids = 0;
   const importFiles = async (batch: readonly IngestFile[], opts: IngestOptions = {}): Promise<IngestResult[]> => {
     imports.push({ names: batch.map((f) => f.name), options: opts });
     if (gate && imports.length > gate.after) await gate.open;
     if (!projectStore.getState().root) return batch.map((f) => ({ name: f.name, error: "No project is open." }));
     const folder = opts.folder ? `${opts.folder}/` : "";
+    if (!opts.unique) {
+      const taken = batch.filter((f) => project.has(folder + f.name));
+      if (taken.length > 0) return batch.map((f) => ({ name: f.name, error: `“${f.name}” already exists in this folder.` }));
+    }
     let n = 1;
     const named = (name: string) => (n === 1 ? name : name.replace(/(\.[^.]+)$/, `-${n}$1`));
-    while (batch.some((f) => project.has(folder + named(f.name)))) n++;
+    const sidecar = (name: string) => name.replace(/\.[^.]+$/, ".xmp");
+    while (batch.some((f) => project.has(folder + named(f.name)) || (opts.unique && project.has(folder + sidecar(named(f.name)))))) n++;
     const out: IngestResult[] = [];
     for (const f of batch) {
+      if (refuse.has(f.name)) {
+        out.push({ name: f.name, error: "The disk is full." });
+        continue;
+      }
       const savedAs = named(f.name);
       const bytes = new Uint8Array(await f.data.arrayBuffer());
       project.set(folder + savedAs, bytes);
       await writeProjectFile(opts.folder ?? "", savedAs, bytes);
       const id = `p${++ids}`;
       const fileHandle = { getFile: async () => new File([bytes.slice()], savedAs) } as unknown as FileSystemFileHandle;
-      catalog.setState((s) => ({ photos: [...s.photos, { id, filename: savedAs, fileHandle } as unknown as CatalogPhoto] }));
-      out.push({ name: f.name, id, savedAs });
+      catalog.setState((s) => ({ photos: [...s.photos, { id, filename: savedAs, fileHandle, exif: { colorTemperature: 5000 } } as unknown as CatalogPhoto] }));
+      out.push(opts.unique ? { name: f.name, id, savedAs } : { name: f.name, id });
     }
     return out;
   };
@@ -222,12 +263,39 @@ export function fakeApi(
     },
     settings: {
       get: <T>(key: string, fallback: T): T => (key in settings ? (structuredClone(settings[key]) as T) : fallback),
-      set: (key: string, value: unknown) => void (settings[key] = structuredClone(value)),
+      set: (key: string, value: unknown) => {
+        settings[key] = structuredClone(value);
+        for (const listener of settingsListeners) listener(key, value);
+      },
+      onChange: (listener: (key: string, value: unknown) => void) => {
+        settingsListeners.add(listener);
+        return () => void settingsListeners.delete(listener);
+      },
     },
-    stores: { useCatalogStore: catalog, useProjectStore: projectStore, create },
+    stores: { useCatalogStore: catalog, useProjectStore: projectStore, usePresetsStore: presetsStore, create },
+    catalog: {
+      editedAt: (id: string) => edits.get(id)?.at,
+      getLook: async (id: string) => ({
+        params: { temperature: 5000, exposure: 0, crop: "whole", ...edits.get(id)?.params },
+        paramBag: { ...edits.get(id)?.paramBag },
+      }),
+      applyParamPatches: async (patches: { photoId: string; params?: Partial<DevelopParams>; paramBag?: Record<string, unknown> }[], label: string) => {
+        for (const { photoId, params, paramBag } of patches) edits.set(photoId, { params: { ...params }, paramBag: { ...paramBag }, at: 1, label });
+        return patches.length;
+      },
+    },
+    presets: {
+      fields: (params: Record<string, unknown>, bag: Record<string, unknown>) => [
+        { id: "temperature", label: "Temp", keys: ["temperature"], changed: params.temperature !== 6500 },
+        { id: "exposure", label: "Exposure", keys: ["exposure"], changed: params.exposure !== 0 },
+        { id: "geometry", label: "Crop", keys: ["crop"], changed: params.crop !== "whole", scope: "per-image" },
+        ...Object.keys(bag).map((key) => ({ id: `ext:${key}`, label: key, keys: [], bagKeys: [key], changed: true })),
+      ],
+    },
     library: {
       importFiles,
       readMetadata,
+      isRawName: (name: string) => /\.(nef|cr3)$/i.test(name),
       isSupportedName: (name: string) => /\.(nef|jpe?g|cr3)$/i.test(name),
       onMemoryCards: (listener: (cards: MemoryCard[]) => void) => {
         cardListeners.add(listener);
@@ -236,6 +304,9 @@ export function fakeApi(
     },
     naming: { tokens: NAME_TOKENS, render: renderName, renderFolder, expand: expandName, unknownTokens },
     project: {
+      pathOf: (handle: FileSystemDirectoryHandle) => (paths.has(handle) ? paths.get(handle)! : `D:\\${handle.name}`),
+      fileInfo: async (dir: FileSystemDirectoryHandle, name: string) =>
+        (dir as unknown as { [FILE_INFO](name: string): { size: number; modified: number } | null })[FILE_INFO](name),
       pickDirectory: async () => pick.directory?.handle ?? null,
       pickKeptDirectory: async () => {
         if (!pick.kept) return null;
@@ -256,8 +327,23 @@ export function fakeApi(
       },
     },
     variables: {
+      register: (name: string, init: { initial: unknown }) => {
+        if (!variables.has(name)) variables.set(name, init.initial);
+        return { value: variables.get(name) };
+      },
+      update: (name: string, fn: (current: unknown) => unknown) => {
+        variables.set(name, fn(variables.get(name)));
+        tell(name);
+        return { ok: true };
+      },
       get: (name: string) => (name === "sessions.folders" && session !== undefined ? { value: session } : undefined),
       subscribe: (name: string, listener: (s: { value: unknown }) => void) => {
+        if (name === "card-ingest.watch") {
+          const listeners = variableListeners.get(name) ?? new Set();
+          variableListeners.set(name, listeners.add(listener));
+          if (variables.has(name)) listener({ value: variables.get(name) });
+          return () => void listeners.delete(listener);
+        }
         if (name !== "sessions.folders") throw new Error(`fake API has no variable ${name}`);
         sessionListeners.add(listener);
         if (session !== undefined) listener({ value: session });
@@ -311,6 +397,18 @@ export function fakeApi(
     forgotten,
     holdsCalls,
     pick,
+    edits,
+    presets,
+    selected,
+    refuse,
+    variables,
+    openProject(dir) {
+      projectDir = dir;
+      project.clear();
+      for (const [path, bytes] of dir.files()) project.set(path, bytes);
+      projectStore.setState({ root: dir.handle });
+    },
+    setFolderAway: (folderAway) => projectStore.setState({ folderAway }),
     setCards(next) {
       cards = next.map((c) => ({ id: c.id, name: c.name, path: `${c.name}\\`, folder: c.dir.handle }));
       for (const listener of cardListeners) listener(cards);

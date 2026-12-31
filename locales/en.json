@@ -26,5 +26,13 @@
   "{count} files weren't backed up.": {
     "one": "{count} file wasn't backed up.",
     "other": "{count} files weren't backed up."
+  },
+  "{count} photos copied, the last one {name}": {
+    "one": "{count} photo copied: {name}",
+    "other": "{count} photos copied, the last one {name}"
+  },
+  "{count} files still arriving": {
+    "one": "{count} file still arriving",
+    "other": "{count} files still arriving"
   }
 }

@@ -89,8 +89,39 @@
   "Copying from {name}…": "正在從 {name} 拷貝…",
   "A file of that name is already in the backup folder, so it wasn't backed up.": "備份資料夾中已有同名檔案，因此未備份。",
   "“{name}” is already in the backup folder, so it wasn't backed up.": "備份資料夾中已有「{name}」，因此未備份。",
-  "The backup copy didn't match the card.": "備份複本與記憶卡上的不一致。",
+  "The backup copy didn't match the original.": "備份副本與原始檔不符。",
   "Couldn't back it up: {error}": "無法備份：{error}",
-  "Couldn't read it from the card: {error}": "無法從記憶卡讀取：{error}",
-  "The copy in the project didn't match the card.": "專案中的複本與記憶卡上的不一致。"
+  "Couldn't read the original: {error}": "無法讀取原始檔：{error}",
+  "The copy in the project didn't match the original.": "專案中的副本與原始檔不符。",
+  "Watched folder": "監看資料夾",
+  "No folder": "無資料夾",
+  "Pick folder…": "選取資料夾…",
+  "The folder your photos arrive in, from a camera maker's transfer app, Wi-Fi transfer or a synced folder. Its files are never changed.": "照片傳入的資料夾：來自相機廠商的傳輸應用程式、Wi-Fi 傳輸或同步資料夾。其中的檔案絕不會被更改。",
+  "Edit for new photos": "新照片的編輯",
+  "Previous shot's edit": "上一張照片的編輯",
+  "Presets": "預設集",
+  "Preset not found": "找不到預設集",
+  "What each new photo starts with: nothing, the edit of the shot before it without its crop and retouching, or a preset": "每張新照片的初始狀態：無編輯、上一張照片的編輯（不含裁切與修飾）或某個預設集",
+  "Show the newest shot": "顯示最新照片",
+  "Open each shot as it arrives: on the canvas in Develop, selected in the Library": "照片傳入時即開啟：在沖印中顯示於畫布，在圖庫中則選取它",
+  "Include photos already there": "包含已有的照片",
+  "Also copy the photos in the folder when watching starts. With it off, only photos that arrive after that are copied.": "同時複製開始監看時資料夾中已有的照片。關閉時，只複製之後傳入的照片。",
+  "Start watching": "開始監看",
+  "Stop watching": "停止監看",
+  "Copy each photo that arrives into the project, with the destination, backup and options above": "將傳入的每張照片複製到專案中，使用上方的目的地、備份和選項",
+  "Waiting for photos…": "正在等待照片…",
+  "{count} photos copied, the last one {name}": {
+    "other": "已複製 {count} 張照片，最後一張為 {name}"
+  },
+  "{count} files still arriving": {
+    "other": "{count} 個檔案仍在傳入"
+  },
+  "Paused. Open {project} to carry on.": "已暫停。開啟 {project} 即可繼續。",
+  "Paused. {project} can't be found just now.": "已暫停。暫時找不到 {project}。",
+  "{name} can't be found just now. Watching carries on when it's back.": "暫時找不到 {name}。恢復後將繼續監看。",
+  "Choose a folder outside the project. Photos inside it are in the project already.": "請選擇專案之外的資料夾。專案內的照片已在專案中。",
+  "Choose a folder apart from the backup folder.": "請選擇與備份資料夾不同的資料夾。",
+  "New photos aren't being backed up. {reason}": "新照片未備份。{reason}",
+  "It couldn't be copied.": "無法複製。",
+  "Its edit couldn't be applied: {reason}": "無法套用其編輯：{reason}"
 }

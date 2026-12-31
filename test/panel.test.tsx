@@ -127,7 +127,7 @@ describe("IngestPanel", () => {
     const { rig } = setup();
     await act(async () => rig.setCards([]));
     expect(screen.getByRole("combobox", { name: "Source" }).closest("[data-wrap]")).not.toBeNull();
-    expect(screen.getByText("None").closest("[data-wrap]")).not.toBeNull();
+    expect(screen.getByText("None", { selector: "span" }).closest("[data-wrap]")).not.toBeNull();
   });
 
   it("keeps Change… and Remove together when the backup row wraps, so the bordered button leads the line", async () => {
@@ -264,7 +264,7 @@ describe("IngestPanel", () => {
     expect(screen.getByText("Backup drive")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     await flush();
-    expect(screen.getByText("None")).toBeTruthy();
+    expect(screen.getByText("None", { selector: "span" })).toBeTruthy();
   });
 });
 
@@ -295,7 +295,7 @@ describe("IngestPanel's kit text", () => {
     const first = screen.getByTitle("Where the first photo will go: 2026/2026-06-30/DSC_1.NEF");
     expect(first.dataset.tone).toBe("muted");
     expect(screen.getByText("DSC_1.NEF").hasAttribute("data-truncate")).toBe(true);
-    expect(screen.getByText("None").dataset.tone).toBe("muted");
+    expect(screen.getByText("None", { selector: "span" }).dataset.tone).toBe("muted");
 
     rig.pick.kept = { token: "t1", dir: fakeDir("Backup drive", { "2026/2026-06-30/DSC_1.NEF": new Uint8Array([1]) }) };
     await act(async () => void (await session.chooseBackup()));

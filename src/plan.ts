@@ -43,6 +43,8 @@ export interface PlannedFile {
   key: string;
   /** Its name in the project. */
   name: string;
+  /** Its bytes, when they have been read already. */
+  data?: Blob;
 }
 
 export interface PlannedShot {
@@ -53,6 +55,9 @@ export interface PlannedShot {
   files: PlannedFile[];
   /** How many of its files were ingested before. */
   skipped: number;
+  /** Its files go beside ones of the same shot that are in the project already
+   *  (a RAW whose JPEG came first), so their names are taken as given. */
+  joins?: boolean;
 }
 
 export interface Naming {
@@ -60,7 +65,7 @@ export interface Naming {
   renderFolder(template: string, subject: NameSubject, options?: NameOptions): string;
 }
 
-function splitName(name: string): { base: string; ext: string } {
+export function splitName(name: string): { base: string; ext: string } {
   const dot = name.lastIndexOf(".");
   return dot > 0 ? { base: name.slice(0, dot), ext: name.slice(dot) } : { base: name, ext: "" };
 }

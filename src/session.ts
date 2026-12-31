@@ -5,10 +5,12 @@
 // notices). The panel only reads the store and calls this.
 
 import { copyShots, type CopyFailure, type CopyProgress } from "./copy";
-import { createLedger, type Ledger } from "./ledger";
+import { createLedger, LEDGER_KEY, type Ledger } from "./ledger";
+import { alone } from "./lock";
 import { groupShots, landingNames, listCardFiles, planIngest, readCardFiles, usesSequence, type PlannedShot, type Shot } from "./plan";
 import type { AppStore, MemoryCard, NoticeHandle, NoticeOptions, SafelightAPI } from "./safelight";
 import type { Translate } from "./text";
+import { createWatcher, DEFAULT_WATCH, WATCH_KEY, WATCH_OFF, WATCH_VARIABLE, type WatchDeps, type Watcher, type WatchOptions, type WatchStatus } from "./watch";
 
 export const EXTENSION_ID = "card-ingest";
 
@@ -61,10 +63,13 @@ export interface IngestState {
   ledgerVersion: number;
   /** The open session's Capture folder (the Sessions extension), else null. */
   captureFolder: string | null;
+  watch: WatchOptions;
+  watchStatus: WatchStatus;
 }
 
 export interface Session {
   store: AppStore<IngestState>;
+  watcher: Watcher;
   plan(state?: IngestState): PlannedShot[];
   /** The names a planned shot's files would be saved as in the project now,
    *  numbered past names its folder already holds. */
@@ -102,9 +107,19 @@ function summary(t: Translate, copied: number, failures: number, notBackedUp: nu
   return parts.join(" ");
 }
 
-export function createSession(api: SafelightAPI): Session {
+export function createSession(api: SafelightAPI, runAlone: WatchDeps["alone"] = alone): Session {
   const t: Translate = (key, values) => api.i18n.t(key, values);
-  const ledger: Ledger = createLedger(api.settings);
+  // Its own writes come back through settings.onChange; only another window's
+  // need reading again.
+  let savingLedger = false;
+  const ledger: Ledger = createLedger({
+    get: api.settings.get,
+    set: (key, value) => {
+      savingLedger = true;
+      api.settings.set(key, value);
+      savingLedger = false;
+    },
+  });
   const store = api.stores.create<IngestState>()(() => ({
     options: loadOptions(api),
     cards: [],
@@ -120,6 +135,8 @@ export function createSession(api: SafelightAPI): Session {
     failures: [],
     ledgerVersion: 0,
     captureFolder: api.variables.get<SessionFolders>(SESSION_VARIABLE)?.value?.capture ?? null,
+    watch: DEFAULT_WATCH,
+    watchStatus: WATCH_OFF,
   }));
   let reading: AbortController | null = null;
   let copying: AbortController | null = null;
@@ -134,6 +151,8 @@ export function createSession(api: SafelightAPI): Session {
     lastNotice = api.ui.notify(options);
     return lastNotice;
   };
+
+  const ledgerChanged = () => store.setState((s) => ({ ledgerVersion: s.ledgerVersion + 1 }));
 
   const saveOptions = (options: Options) => {
     store.setState({ options });
@@ -222,6 +241,33 @@ export function createSession(api: SafelightAPI): Session {
     store.setState({ captureFolder: s.value?.capture ?? null }),
   );
 
+  const watcher = createWatcher(api, {
+    ledger,
+    options: () => store.getState().options,
+    captureFolder: () => store.getState().captureFolder,
+    copying: () => store.getState().phase === "copying",
+    countShot: () => {
+      const { options } = store.getState();
+      saveOptions({ ...options, seqStart: options.seqStart + 1 });
+    },
+    openBackup,
+    readImported,
+    ledgerChanged,
+    t,
+    alone: runAlone,
+  });
+  store.setState({ watch: watcher.options() });
+  const unsubscribeWatch = api.variables.subscribe<WatchStatus>(WATCH_VARIABLE, (s) => store.setState({ watchStatus: s.value }));
+  // Another window's panel, or its watched folder, changes these too.
+  const unsubscribeSettings = api.settings.onChange((key) => {
+    if (key === WATCH_KEY) store.setState({ watch: watcher.options() });
+    else if (key === OPTIONS_KEY) store.setState({ options: loadOptions(api) });
+    else if (key === LEDGER_KEY && !savingLedger) {
+      ledger.reload();
+      ledgerChanged();
+    }
+  });
+
   function plan(state = store.getState()): PlannedShot[] {
     if (!state.shots) return [];
     const { folderTemplate, nameTemplate, seqStart, skipIngested } = state.options;
@@ -301,7 +347,7 @@ export function createSession(api: SafelightAPI): Session {
         verify: state.options.verify,
         remember: (keys) => {
           ledger.add(keys);
-          store.setState((s) => ({ ledgerVersion: s.ledgerVersion + 1 }));
+          ledgerChanged();
         },
         onProgress: (copy) => {
           store.setState({ copy });
@@ -331,6 +377,7 @@ export function createSession(api: SafelightAPI): Session {
 
   return {
     store,
+    watcher,
     plan,
     landingNames: landing,
     chooseCard,
@@ -371,12 +418,15 @@ export function createSession(api: SafelightAPI): Session {
     },
     forgetIngested() {
       ledger.clear();
-      store.setState((s) => ({ ledgerVersion: s.ledgerVersion + 1 }));
+      ledgerChanged();
     },
     ingestedCount: () => ledger.size(),
     dispose() {
       unsubscribe();
       unsubscribeSession();
+      unsubscribeWatch();
+      unsubscribeSettings();
+      watcher.dispose();
       waiting = null;
       reading?.abort();
       copying?.abort();

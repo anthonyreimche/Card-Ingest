@@ -21,10 +21,12 @@ export interface Ledger {
   add(keys: readonly string[]): void;
   clear(): void;
   size(): number;
+  /** Take on the keys another window saved. */
+  reload(): void;
 }
 
 /** cyrb53: a 53-bit string hash, as base 36. */
-function hash(text: string): string {
+export function hash(text: string): string {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) {
@@ -48,8 +50,11 @@ export function fileKey(file: { name: string; size: number; exif: ExifData; modi
 
 export function createLedger(store: LedgerStore): Ledger {
   // Settings hold whatever was last saved, by any version or by hand, so the value is checked before use.
-  const stored = store.get<unknown>(LEDGER_KEY, []);
-  const keys = new Set(Array.isArray(stored) ? stored.filter((k): k is string => typeof k === "string") : []);
+  const read = () => {
+    const stored = store.get<unknown>(LEDGER_KEY, []);
+    return new Set(Array.isArray(stored) ? stored.filter((k): k is string => typeof k === "string") : []);
+  };
+  let keys = read();
   const save = () => store.set(LEDGER_KEY, [...keys]);
   return {
     has: (key) => keys.has(key),
@@ -76,5 +81,8 @@ export function createLedger(store: LedgerStore): Ledger {
       save();
     },
     size: () => keys.size,
+    reload() {
+      keys = read();
+    },
   };
 }

@@ -7,7 +7,17 @@ export interface FakeDir {
   files(): Map<string, Uint8Array>;
   /** Bytes read from each file, by path. */
   reads: Map<string, number>;
+  /** Write a file as another program would: `bytes` whole, at time `modified`. */
+  write(path: string, bytes: Uint8Array, modified?: number): void;
+  remove(path: string): void;
+  /** While true the folder can't be listed: its share has gone. */
+  gone: boolean;
+  /** Files another program keeps to itself: they can't be asked about or read. */
+  held: Set<string>;
 }
+
+/** What api.project.fileInfo answers for a fake folder, reading nothing. */
+export const FILE_INFO = Symbol("fileInfo");
 
 type Node = { kind: "file"; data: Uint8Array; modified: number } | { kind: "directory"; children: Map<string, Node> };
 
@@ -18,7 +28,9 @@ function notFound(name: string): DOMException {
 export function fakeDir(name: string, contents: Record<string, Uint8Array | number> = {}): FakeDir {
   const root: Node = { kind: "directory", children: new Map() };
   const reads = new Map<string, number>();
-  for (const [path, content] of Object.entries(contents)) {
+  const held = new Set<string>();
+  let gone = false;
+  const put = (path: string, data: Uint8Array, modified: number) => {
     const parts = path.split("/");
     let dir = root;
     for (const part of parts.slice(0, -1)) {
@@ -27,8 +39,10 @@ export function fakeDir(name: string, contents: Record<string, Uint8Array | numb
       if (next.kind !== "directory") throw new Error(`${part} is a file`);
       dir = next;
     }
-    const data = typeof content === "number" ? new Uint8Array(content).map((_, i) => (i * 7 + path.length) & 255) : content;
-    dir.children.set(parts[parts.length - 1], { kind: "file", data, modified: 1_700_000_000_000 });
+    dir.children.set(parts[parts.length - 1], { kind: "file", data, modified });
+  };
+  for (const [path, content] of Object.entries(contents)) {
+    put(path, typeof content === "number" ? new Uint8Array(content).map((_, i) => (i * 7 + path.length) & 255) : content, 1_700_000_000_000);
   }
 
   const fileHandle = (node: Extract<Node, { kind: "file" }>, fileName: string, path: string): FileSystemFileHandle =>
@@ -36,6 +50,7 @@ export function fakeDir(name: string, contents: Record<string, Uint8Array | numb
       kind: "file",
       name: fileName,
       async getFile() {
+        if (held.has(path)) throw new Error("EBUSY");
         reads.set(path, (reads.get(path) ?? 0) + node.data.length);
         return new File([node.data.slice()], fileName, { lastModified: node.modified });
       },
@@ -56,6 +71,11 @@ export function fakeDir(name: string, contents: Record<string, Uint8Array | numb
     ({
       kind: "directory",
       name: dirName,
+      [FILE_INFO](child: string) {
+        if (held.has(path ? `${path}/${child}` : child)) throw new Error("EBUSY");
+        const entry = node.children.get(child);
+        return entry?.kind === "file" ? { size: entry.data.length, modified: entry.modified } : null;
+      },
       async getDirectoryHandle(child: string, opts?: { create?: boolean }) {
         let next = node.children.get(child);
         if (!next) {
@@ -78,6 +98,7 @@ export function fakeDir(name: string, contents: Record<string, Uint8Array | numb
         yield* node.children.keys();
       },
       async *values() {
+        if (gone) throw new Error("ENOENT");
         for (const [child, entry] of node.children) {
           const at = path ? `${path}/${child}` : child;
           yield entry.kind === "file" ? fileHandle(entry, child, at) : dirHandle(entry, child, at);
@@ -95,5 +116,23 @@ export function fakeDir(name: string, contents: Record<string, Uint8Array | numb
     return out;
   };
 
-  return { handle: dirHandle(root, name, ""), files, reads };
+  return {
+    handle: dirHandle(root, name, ""),
+    files,
+    reads,
+    held,
+    write: (path, bytes, modified = 1_700_000_001_000) => put(path, bytes, modified),
+    remove(path) {
+      const parts = path.split("/");
+      let dir: Node | undefined = root;
+      for (const part of parts.slice(0, -1)) dir = dir?.kind === "directory" ? dir.children.get(part) : undefined;
+      if (dir?.kind === "directory") dir.children.delete(parts[parts.length - 1]);
+    },
+    get gone() {
+      return gone;
+    },
+    set gone(value) {
+      gone = value;
+    },
+  };
 }

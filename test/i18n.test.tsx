@@ -77,6 +77,10 @@ async function askedKeys(): Promise<Set<string>> {
   await act(async () => void (await session.chooseBackup()));
   fireEvent.click(screen.getByRole("button", { name: "Copy 1 file" }));
   await flush();
+  for (const state of ["watching", "away", "elsewhere", "project-away"] as const) {
+    const problems = [{ name: "a.NEF", reason: "" }];
+    await act(async () => session.store.setState({ watchStatus: { state, landed: 2, last: "a.NEF", arriving: ["b.NEF"], problems } }));
+  }
   session.dispose();
   return rig.asked;
 }
@@ -85,13 +89,13 @@ describe("Card Ingest in other languages", () => {
   it("declares the languages it ships, and needs the Safelight that reads them", () => {
     const files = readdirSync(LOCALES).map((f) => f.replace(/\.json$/, "")).sort();
     expect([...manifest.languages.available].sort()).toEqual(files);
-    expect(manifest.minAppVersion).toBe("3.2.11");
+    expect(manifest.minAppVersion).toBe("3.3.1");
   });
 
   it("asks only for text it has a translation of", async () => {
     const known = new Set([...sourceKeys(), ...registeredKeys()]);
     const asked = await askedKeys();
-    expect(asked.size).toBeGreaterThan(20);
+    expect(asked.size).toBeGreaterThan(40);
     expect([...asked].filter((k) => !known.has(k))).toEqual([]);
   });
 
