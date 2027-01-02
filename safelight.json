@@ -3,6 +3,7 @@
   "name": "Card Ingest",
   "version": "1.3.0",
   "description": "Copy photos off a memory card into the project: each one lands in the grid as soon as it is copied, so you can rate and tag while the rest copies. Files go into dated folders and are renamed from their metadata as they come in, a second copy goes to a backup folder at the same time, copies can be checked against the card, and putting a card in again copies only what is new. It can also watch a folder, such as the one your camera maker's transfer app or Wi-Fi transfer saves into, and bring in each photo as you shoot, with a preset or the previous shot's edit.",
+  "icon": "https://cdn.jsdelivr.net/gh/anthonyreimche/Card-Ingest@main/media/icon.jpg",
   "author": "Anthony Reimche",
   "main": "dist/index.js",
   "license": "GPL-3.0-or-later",
