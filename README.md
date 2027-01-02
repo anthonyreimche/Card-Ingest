@@ -8,6 +8,8 @@ Open the **Card Ingest** panel in the Library and put a card in. The card become
 
 The panel reads each photo's metadata first, which takes a few seconds for a full card, and then says how many files there are to copy and where the first one will go. Press **Copy** to start, and **Stop** to finish after the photo being copied.
 
+![Eight photos are copied from a folder and appear in the grid one after another.](media/clip-copy.webp)
+
 - **Project folder** is the folder in the project each photo goes to, filled from its capture date: `{yyyy}/{yyyy}-{mon}-{day}` puts a photo taken on 30 June 2026 in `2026/2026-06-30`. Leave it empty to copy into the project's own folder. While a session from the **Sessions** extension is open, it goes inside the session's Capture folder: `Capture/2026/2026-06-30`.
 - **File name** is each photo's new name, without its extension. `{name}` keeps the card's name as it is, so Nikon's `_DSC3615` stays `_DSC3615`; `{date}_{seq}` gives `20260630_001`. **Add a token** lists every token: the capture date and time to the subsecond, the camera, lens, ISO, aperture, shutter and focal length, the card folder, and a sequence number or letter. It puts the token where the cursor is in **File name**, with an underscore between it and the text beside it; **Preferences ▸ Extensions ▸ Card Ingest** sets that separator. A RAW and the JPEG the camera wrote beside it get one name.
 - **Start number** is what `{seq}` counts from, and `{letter}` counts with it: 1 is `a`, 27 is `aa`. With **Continue** on, the next ingest carries on where this one stopped. An ingest whose folder and name use no `{seq}` or `{letter}` leaves it as it is.
